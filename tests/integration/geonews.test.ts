@@ -231,14 +231,20 @@ describe('submit_news_locations → enrichment-Block', () => {
   });
 
   it('agentName setzt enrichedBy, Fallback bleibt der Auth-Key', async () => {
+    const now = new Date();
+    const { insertedId } = await db.collection('news').insertOne({
+      title: 'Agent News', description: 'x', link: 'https://test.mcp-fc.local/agent',
+      sourceName: 'MCP-FC-Test', source: 'https://test.mcp-fc.local/', category: CAT,
+      pubDate: now, createdAt: now,
+    });
     await h.client.callTool({
       name: 'submit_news_locations',
       arguments: {
         agentName: 'fcNewsAgent',
-        items: [{ newsId: String(newsIds[1]), noLocation: true, relevance: 0.3 }],
+        items: [{ newsId: String(insertedId), noLocation: true, relevance: 0.3 }],
       },
     });
-    const doc: any = await db.collection('news').findOne({ _id: newsIds[1] });
+    const doc: any = await db.collection('news').findOne({ _id: insertedId });
     expect(doc.enrichment.enrichedBy).toBe('fcNewsAgent');
     // Fallback ohne agentName: Auth-Key (hier 'test') — durch früheren Test belegt,
     // siehe "schreibt den vollen enrichment-Block" (enrichedBy 'test').
@@ -273,3 +279,85 @@ describe('submit_news_locations → enrichment-Block', () => {
     expect(doc.enrichment.enrichedBy).toBe('fcNewsAgent');
   });
 });
+
+describe('submit_news_locations → Schreibschutz für fremde volle Blöcke', () => {
+  const haikuBlock = (now: Date) => ({
+    enrichedBy: 'aladin-news-enricher', agentName: 'aladin-news-enricher', enrichedAt: now,
+    relevance: 0.6, headline: 'Siemens hebt Prognose an', summaryPoints: ['a.', 'b.', 'c.'],
+    companies: [{ name: 'Siemens', isin: 'DE0007236101', ticker: 'SIE', role: 'hauptthema' }],
+    event: { title: 'Quartalszahlen von Siemens', date: '2026-12-10', kind: 'earnings' },
+    topics: ['Siemens'], topicIds: ['siemens'], isins: ['DE0007236101'],
+    model: 'claude-haiku-5-5', geo: { locatable: false },
+  });
+
+  it('überschreibt keinen vollen Block eines anderen Erzeugers und meldet das Item', async () => {
+    const now = new Date();
+    const res = await db.collection('news').insertMany([
+      { title: 'Haiku News', description: 'x', link: 'https://test.mcp-fc.local/haiku',
+        sourceName: 'MCP-FC-Test', source: 'https://test.mcp-fc.local/', category: CAT,
+        pubDate: now, createdAt: now, enrichment: haikuBlock(now) },
+      { title: 'Offene News', description: 'x', link: 'https://test.mcp-fc.local/open',
+        sourceName: 'MCP-FC-Test', source: 'https://test.mcp-fc.local/', category: CAT,
+        pubDate: now, createdAt: now },
+    ]);
+    const [haikuId, openId] = Object.values(res.insertedIds);
+    const out: any = await h.client.callTool({
+      name: 'submit_news_locations',
+      arguments: {
+        agentName: 'fcNewsAgent',
+        items: [
+          { newsId: String(haikuId), lat: 48.14, lon: 11.58, country: 'DE', precision: 'city', relevance: 0.9,
+            headline: 'Überschrieben', topics: ['Siemens', 'DAX'] },
+          { newsId: String(openId), noLocation: true, relevance: 0.2 },
+        ],
+      },
+    });
+    expect(text(out)).toContain('ok: 0 located, 1 noLocation (0 updated, 1 skipped)');
+    expect(text(out)).toMatch(new RegExp(`SKIP item 0: newsId ${String(haikuId)} .*aladin-news-enricher`));
+    const kept: any = await db.collection('news').findOne({ _id: haikuId });
+    expect(kept.enrichment).toEqual(haikuBlock(kept.enrichment.enrichedAt));
+    expect(kept.enrichment.headline).toBe('Siemens hebt Prognose an');
+    const written: any = await db.collection('news').findOne({ _id: openId });
+    expect(written.enrichment.enrichedBy).toBe('fcNewsAgent');
+  });
+
+  it('der gleiche Absender darf seinen Block erneut schreiben', async () => {
+    const now = new Date();
+    const { insertedId } = await db.collection('news').insertOne({
+      title: 'Eigene News', description: 'x', link: 'https://test.mcp-fc.local/own',
+      sourceName: 'MCP-FC-Test', source: 'https://test.mcp-fc.local/', category: CAT,
+      pubDate: now, createdAt: now,
+      enrichment: { enrichedBy: 'fcNewsAgent', enrichedAt: now, relevance: 0.3, geo: { locatable: false } },
+    });
+    const out: any = await h.client.callTool({
+      name: 'submit_news_locations',
+      arguments: { agentName: 'fcNewsAgent', items: [{ newsId: String(insertedId), noLocation: true, relevance: 0.5 }] },
+    });
+    expect(text(out)).toContain('ok: 0 located, 1 noLocation (1 updated)');
+    const doc: any = await db.collection('news').findOne({ _id: insertedId });
+    expect(doc.enrichment.relevance).toBe(0.5);
+  });
+
+  it('schreibt nicht, wenn zwischen Lesen und Schreiben ein fremder Block entsteht', async () => {
+    // Der Schutz steckt auch im Update-Filter: simuliert, indem der Block nach dem
+    // Lesen ersetzt wird, ist hier nicht möglich — geprüft wird der Filter direkt.
+    const { enrichmentWriteFilter } = await import('../../src/features/geonews/enrichment.js');
+    const now = new Date();
+    const { insertedId } = await db.collection('news').insertOne({
+      title: 'Race News', description: 'x', link: 'https://test.mcp-fc.local/race',
+      sourceName: 'MCP-FC-Test', source: 'https://test.mcp-fc.local/', category: CAT,
+      pubDate: now, createdAt: now, enrichment: haikuBlock(now),
+    });
+    const r = await db.collection('news').updateOne(
+      { _id: insertedId, ...enrichmentWriteFilter('fcNewsAgent') },
+      { $set: { enrichment: { enrichedBy: 'fcNewsAgent' } } },
+    );
+    expect(r.matchedCount).toBe(0);
+    const r2 = await db.collection('news').updateOne(
+      { _id: insertedId, ...enrichmentWriteFilter('aladin-news-enricher') },
+      { $set: { 'enrichment.relevance': 0.61 } },
+    );
+    expect(r2.matchedCount).toBe(1);
+  });
+});
+

@@ -64,6 +64,14 @@ partial-Blöcke eingeschlossen) und ersetzt den Block durch den vollen; die
 partial-Block. Karten-Daten (`geo`) sind also bis zu einer Stunde alt;
 `enrichment.enrichedAt` zeigt die Aktualität.
 
+**Schreibschutz (seit 2026-12):** `submit_news_locations` ersetzt einen Block nur,
+wenn keiner existiert, er `partial` ist oder vom selben Absender (`enrichedBy`)
+stammt. Volle Blöcke anderer Erzeuger – vor allem des Aladin-Haiku-Enrichers
+(`enrichedBy: aladin-news-enricher`, mit `summaryPoints`, `companies`, `event`,
+`topicIds`) – bleiben stehen; das Tool meldet solche Items als `SKIP`-Zeilen.
+Die Regel steckt auch im Update-Filter, gilt also auch, wenn der Block
+zwischen Lesen und Schreiben entsteht.
+
 > **Achtung bei neuen Feldern:** Der Agent ist eine Scheduled-Task mit eigenem
 > Auftragstext, der außerhalb dieses Repos liegt. Ein Feld im Tool-Schema
 > anzulegen reicht **nicht** — zählt der Auftragstext die einzureichenden Felder
