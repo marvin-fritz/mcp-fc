@@ -8,8 +8,10 @@ import { table } from '../../format/table.js';
 import { congressSnapshot } from '../political/index.js';
 import { ToolError, type FeatureModule } from '../types.js';
 
+// stockMetrics.marketCap steht in der Handelswährung (EUR, SEK, NOK …);
+// Vergleiche, Filter und Ausgabe laufen über marketCapUsd (Aladin, EZB-Kurs).
 const SORT_FIELDS: Record<string, string> = {
-  marketCap: 'marketCap',
+  marketCap: 'marketCapUsd',
   return1D: 'metrics.return1D',
   return1M: 'metrics.return1M',
   return3M: 'metrics.return3M',
@@ -84,7 +86,7 @@ export const securitiesFeature: FeatureModule = {
             { isin: ref.isin },
             { projection: { 'classification.sector': 1, 'classification.industryGroup': 1, indices: 1, exchangeCode: 1 }, maxTimeMS: MAX_TIME_MS },
           ),
-          c.stockMetrics.findOne({ isin: ref.isin }, { projection: { metrics: 1, country: 1, marketCap: 1, dataAsOf: 1 }, maxTimeMS: MAX_TIME_MS }),
+          c.stockMetrics.findOne({ isin: ref.isin }, { projection: { metrics: 1, country: 1, marketCapUsd: 1, dataAsOf: 1 }, maxTimeMS: MAX_TIME_MS }),
           c.stockPrices
             .find({ isin: ref.isin }, { projection: { price: 1, currency: 1, tradeTime: 1, source: 1 }, sort: { tradeTime: -1 }, limit: 1, maxTimeMS: MAX_TIME_MS })
             .toArray()
@@ -114,7 +116,7 @@ export const securitiesFeature: FeatureModule = {
           ['industryGroup', idx?.classification?.industryGroup],
           ['indices', (idx?.indices ?? []).join(',')],
           ['country', met?.country],
-          ['marketCap(USDm)', fmtMillions(met?.marketCap)],
+          ['marketCap(USDm)', fmtMillions(met?.marketCapUsd)],
           ['lastPrice', last ? `${fmtNum(last.price)} ${last.currency} (${fmtDateTime(last.tradeTime)}, ${last.source})` : null],
           ['returns', rets || null],
           ['52wRangePos', m.rangePosition52w == null ? null : fmtPct(m.rangePosition52w)],
@@ -151,7 +153,7 @@ export const securitiesFeature: FeatureModule = {
         if (input.index) filter.indices = input.index;
         if (input.country) filter.country = input.country.toUpperCase();
         if (input.marketCapMinM != null || input.marketCapMaxM != null) {
-          filter.marketCap = {
+          filter.marketCapUsd = {
             ...(input.marketCapMinM != null ? { $gte: input.marketCapMinM * 1e6 } : {}),
             ...(input.marketCapMaxM != null ? { $lte: input.marketCapMaxM * 1e6 } : {}),
           };
@@ -160,7 +162,7 @@ export const securitiesFeature: FeatureModule = {
         const dir = input.order === 'asc' ? 1 : -1;
         const docs = await cols(db)
           .stockMetrics.find(filter, {
-            projection: { isin: 1, ticker: 1, name: 1, sector: 1, marketCap: 1, metrics: 1 },
+            projection: { isin: 1, ticker: 1, name: 1, sector: 1, marketCapUsd: 1, metrics: 1 },
             sort: { [sortField]: dir },
             skip: offset,
             limit: lim + 1,
@@ -177,7 +179,7 @@ export const securitiesFeature: FeatureModule = {
               d.ticker,
               d.name,
               d.sector,
-              fmtMillions(d.marketCap),
+              fmtMillions(d.marketCapUsd),
               fmtPct(m.return1D),
               fmtPct(m.return1M),
               fmtPct(m.return1Y),
