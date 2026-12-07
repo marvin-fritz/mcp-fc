@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildEnrichment } from '../../src/features/geonews/enrichment.js';
+import { buildEnrichment, mayReplaceEnrichment } from '../../src/features/geonews/enrichment.js';
 
 const AT = new Date('2026-08-11T08:00:00.000Z');
 
@@ -62,5 +62,23 @@ describe('buildEnrichment', () => {
     const previous = { enrichedBy: 'aladinTagger', enrichedAt: AT, relevance: 0.4, topics: ['DAX'], partial: true };
     const block = buildEnrichment({ noLocation: true, relevance: 0.5 }, 'fcNewsAgent', AT, previous);
     expect(block).not.toHaveProperty('isins');
+  });
+});
+
+describe('mayReplaceEnrichment', () => {
+  it('erlaubt leere, partial- und eigene Blöcke', () => {
+    expect(mayReplaceEnrichment(undefined, 'fcNewsAgent')).toBe(true);
+    expect(mayReplaceEnrichment(null, 'fcNewsAgent')).toBe(true);
+    expect(mayReplaceEnrichment({ enrichedBy: 'aladinTagger', partial: true }, 'fcNewsAgent')).toBe(true);
+    expect(mayReplaceEnrichment({ enrichedBy: 'fcNewsAgent', geo: { locatable: false } }, 'fcNewsAgent')).toBe(true);
+  });
+
+  it('verbietet volle Blöcke anderer Erzeuger', () => {
+    const haiku = { enrichedBy: 'aladin-news-enricher', summaryPoints: ['a', 'b', 'c'], geo: { locatable: false } };
+    expect(mayReplaceEnrichment(haiku, 'fcNewsAgent')).toBe(false);
+    expect(mayReplaceEnrichment({ enrichedBy: 'aladinLuna' }, 'fcNewsAgent')).toBe(false);
+    expect(mayReplaceEnrichment({ partial: false, enrichedBy: 'x' }, 'fcNewsAgent')).toBe(false);
+    // Block ohne Absender: nicht unser, also nicht überschreiben
+    expect(mayReplaceEnrichment({ geo: { locatable: false } }, 'fcNewsAgent')).toBe(false);
   });
 });

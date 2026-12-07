@@ -16,11 +16,40 @@ export interface EnrichmentInput {
 }
 
 /**
+ * Darf ein Absender den vorhandenen Block ersetzen? Ja, wenn keiner existiert,
+ * er nur ein `partial`-Block des Fast-Lane-Taggers ist oder vom selben Absender
+ * stammt. Volle Blöcke anderer Erzeuger (z. B. `aladin-news-enricher` mit
+ * summaryPoints, companies, event, topicIds) bleiben unangetastet — sonst
+ * löschte eine verspätete Routine-Einreichung die Haiku-Anreicherung.
+ */
+export function mayReplaceEnrichment(previous: Document | null | undefined, enrichedBy: string): boolean {
+  if (previous == null) return true;
+  if (previous.partial === true) return true;
+  return previous.enrichedBy === enrichedBy;
+}
+
+/**
+ * Dieselbe Regel als Mongo-Filter für das Update: schützt auch, wenn ein
+ * anderer Erzeuger zwischen Lesen und Schreiben einen vollen Block setzt.
+ */
+export function enrichmentWriteFilter(enrichedBy: string): Document {
+  return {
+    $or: [
+      { enrichment: { $exists: false } },
+      { enrichment: null },
+      { 'enrichment.partial': true },
+      { 'enrichment.enrichedBy': enrichedBy },
+    ],
+  };
+}
+
+/**
  * `geo` ist bewusst nur ein Teilbereich des Blocks: relevance, headline,
  * summary und topics sind ortsunabhängig und werden auch bei
  * `locatable: false` erfasst (kein Ort heißt nicht themenlos oder unwichtig).
  * Der Block wird als Ganzes per `$set: { enrichment: … }` geschrieben —
- * Re-Submits ersetzen ihn vollständig, das ist gewollt. Einzige Ausnahme sind
+ * Re-Submits desselben Absenders ersetzen ihn vollständig, das ist gewollt;
+ * fremde volle Blöcke schützt `mayReplaceEnrichment`. Einzige Ausnahme sind
  * die `isins` aus `previous`: Die ermittelt nur der Aladin-Fast-Lane-Tagger
  * (Firmen → stockIndex), der Agent liefert sie nie mit. Ohne Übernahme gingen
  * sie verloren, sobald der Agent einen partial-Block vervollständigt.

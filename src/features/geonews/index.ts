@@ -6,7 +6,7 @@ import { cols } from '../../db/collections.js';
 import { fmtDate } from '../../format/num.js';
 import { table } from '../../format/table.js';
 import type { FeatureModule } from '../types.js';
-import { buildEnrichment } from './enrichment.js';
+import { buildEnrichment, enrichmentWriteFilter, mayReplaceEnrichment } from './enrichment.js';
 
 const locationItem = z.object({
   newsId: z.string().regex(/^[a-f0-9]{24}$/i).describe('news _id (24-char hex from get_news_for_geocoding)'),
@@ -98,7 +98,7 @@ export const geonewsFeature: FeatureModule = {
       name: 'submit_news_locations',
       title: 'Submit news geolocations',
       description:
-        'Store news enrichment (writes the enrichment block on the news doc, upsert by newsId). Each item: either a location (lat, lon, country ISO2, precision, relevance — plus optional place, confidence, summary ≤300 chars for the map pin, headline ≤90 chars: a short German headline that YOU write yourself, even for foreign-language sources — do NOT copy the source title from get_news_for_geocoding, write a new one; active, concrete, no source attribution, not a summary sentence, topics: 1-8 English Title-Case theme tags like ["US Economy","DAX"], incl. defining persons by full name ("Zohran Mamdani") — be concrete for specific themes (Private Credit, Credit Defaults, Yen Carry Trade), always reuse the exact same tag for the same theme: the tags feed a trend early-warning time series) or {"newsId":"…","noLocation":true} for news without a meaningful location. relevance (0-1) drives pin size/filtering on the map: 1.0 = historic shock, 0.7 = major event, 0.3 = routine, <0.1 = trivial. Auch noLocation-Items sollen relevance, topics, headline und summary mitliefern — Themen und Wichtigkeit sind ortsunabhängig. Invalid items are skipped and reported. Example: {"agentName":"fcNewsAgent","items":[{"newsId":"665f0c…","lat":50.11,"lon":8.68,"country":"DE","place":"Frankfurt","precision":"city","relevance":0.7,"summary":"EZB hebt Zinsen an.","headline":"EZB hebt Leitzins an","topics":["ECB","Interest Rates","Eurozone Economy"]}]}',
+        'Store news enrichment (writes the enrichment block on the news doc, upsert by newsId). Each item: either a location (lat, lon, country ISO2, precision, relevance — plus optional place, confidence, summary ≤300 chars for the map pin, headline ≤90 chars: a short German headline that YOU write yourself, even for foreign-language sources — do NOT copy the source title from get_news_for_geocoding, write a new one; active, concrete, no source attribution, not a summary sentence, topics: 1-8 English Title-Case theme tags like ["US Economy","DAX"], incl. defining persons by full name ("Zohran Mamdani") — be concrete for specific themes (Private Credit, Credit Defaults, Yen Carry Trade), always reuse the exact same tag for the same theme: the tags feed a trend early-warning time series) or {"newsId":"…","noLocation":true} for news without a meaningful location. relevance (0-1) drives pin size/filtering on the map: 1.0 = historic shock, 0.7 = major event, 0.3 = routine, <0.1 = trivial. Auch noLocation-Items sollen relevance, topics, headline und summary mitliefern — Themen und Wichtigkeit sind ortsunabhängig. Invalid items are skipped and reported. News that already carry a full (non-partial) enrichment block from another enricher (e.g. the Aladin news enricher) are never overwritten; those items come back as SKIP lines. Example: {"agentName":"fcNewsAgent","items":[{"newsId":"665f0c…","lat":50.11,"lon":8.68,"country":"DE","place":"Frankfurt","precision":"city","relevance":0.7,"summary":"EZB hebt Zinsen an.","headline":"EZB hebt Leitzins an","topics":["ECB","Interest Rates","Eurozone Economy"]}]}',
       inputSchema: {
         items: z.array(locationItem).min(1).max(100),
         agentName: z
@@ -122,6 +122,8 @@ export const geonewsFeature: FeatureModule = {
           .toArray();
         const newsById = new Map(newsDocs.map((d) => [String(d._id), d]));
         const errors: string[] = [];
+        const skips: string[] = [];
+        let skipped = 0;
         let located = 0;
         let noLoc = 0;
         let updated = 0;
@@ -139,27 +141,44 @@ export const geonewsFeature: FeatureModule = {
             errors.push(`ERROR item ${i}: lat, lon, country, precision and relevance are required (or set noLocation)`);
             continue;
           }
+          if (!mayReplaceEnrichment(news.enrichment, enrichedBy)) {
+            // Voller Block eines anderen Erzeugers (z. B. Aladin-Haiku-Enricher): nicht anfassen.
+            skips.push(
+              `SKIP item ${i}: newsId ${item.newsId} already has a full enrichment block from ${String(news.enrichment?.enrichedBy ?? 'unknown')} – not overwritten`,
+            );
+            skipped++;
+            continue;
+          }
           if (news.enrichment != null) updated++;
           if (item.noLocation) noLoc++;
           else located++;
           newsOps.push({
             updateOne: {
-              filter: { _id: news._id },
-              // Der Block wird als Ganzes ersetzt — ein Re-Submit überschreibt gewollt;
-              // nur die isins des Fast-Lane-Taggers wandern mit (siehe buildEnrichment).
+              // Filter wiederholt die Regel: schützt auch gegen einen fremden Block,
+              // der zwischen Lesen und Schreiben entsteht.
+              filter: { _id: news._id, ...enrichmentWriteFilter(enrichedBy) },
+              // Der Block wird als Ganzes ersetzt — ein Re-Submit desselben Absenders
+              // überschreibt gewollt; nur die isins des Fast-Lane-Taggers wandern mit.
               update: { $set: { enrichment: buildEnrichment(item, enrichedBy, new Date(), news.enrichment) } },
             },
           });
         }
+        let raced = 0;
         if (newsOps.length > 0) {
           try {
-            await c.news.bulkWrite(newsOps, { ordered: false });
+            const result = await c.news.bulkWrite(newsOps, { ordered: false });
+            raced = newsOps.length - result.matchedCount;
           } catch (err) {
             errors.push(`ERROR enrichment write failed: ${String(err)}`);
           }
         }
-        log.info({ located, noLoc, updated, errors: errors.length, by: auth.keyName }, 'news locations submitted');
-        return [`ok: ${located} located, ${noLoc} noLocation (${updated} updated)`, ...errors].join('\n');
+        if (raced > 0) {
+          skipped += raced;
+          skips.push(`SKIP ${raced} item(s): enrichment block changed by another enricher while writing – not overwritten`);
+        }
+        log.info({ located, noLoc, updated, skipped, errors: errors.length, by: auth.keyName }, 'news locations submitted');
+        const counts = skipped > 0 ? `${updated} updated, ${skipped} skipped` : `${updated} updated`;
+        return [`ok: ${located} located, ${noLoc} noLocation (${counts})`, ...skips, ...errors].join('\n');
       },
     },
   ],
