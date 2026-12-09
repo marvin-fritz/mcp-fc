@@ -1,6 +1,10 @@
 # Auftragstext für die Routine fc_news_agent
 
 Stand 2026-08-12 — Erweiterung: topics bis 8 inkl. Personen, agentName.
+Seit 2026-12-09 liefert get_news_for_geocoding die wichtigsten Meldungen zuerst
+(Relevanz aus dem Aladin-Tagger, bei Gleichstand die neueste; `order: "newest"`
+für die alte Reihenfolge). Der Auftragstext bleibt unverändert: Der Agent
+schafft nicht alle Meldungen, so fehlen die Schlagzeilen nur bei den unwichtigen.
 Aktiv in der Scheduled Task **fc_news_agent** (vorher fc_geo_news_locating).
 Diesen Text 1:1 in die Claude-Scheduled-Task übernehmen (der Auftragstext
 liegt NICHT im Repo; Felder, die er nicht aufzählt, füllt der Agent nicht).

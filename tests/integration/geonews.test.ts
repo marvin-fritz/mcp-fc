@@ -67,6 +67,66 @@ describe('get_news_for_geocoding', () => {
     expect(text(out)).not.toContain('Full News');
     await db.collection('news').deleteMany({ _id: { $in: Object.values(res.insertedIds) } });
   });
+
+  describe('Reihenfolge', () => {
+    const titles = (res: any) =>
+      text(res)
+        .split('\n')
+        .filter((l: string) => !l.startsWith('#'))
+        .slice(1)
+        .map((l: string) => l.split('|')[4]);
+    const partial = (title: string, minutesAgo: number, relevance?: number) => {
+      const at = new Date(Date.now() - minutesAgo * 60_000);
+      return {
+        title, description: 'x', link: `https://test.mcp-fc.local/o-${title}`,
+        sourceName: 'MCP-FC-Test', source: 'https://test.mcp-fc.local/', category: `${CAT}O`,
+        pubDate: at, createdAt: at,
+        ...(relevance == null
+          ? {}
+          : { enrichment: { enrichedBy: 'aladinTagger', enrichedAt: at, relevance, topics: ['DAX'], partial: true } }),
+      };
+    };
+    let ids: ObjectId[] = [];
+
+    beforeAll(async () => {
+      const res = await db.collection('news').insertMany([
+        partial('Routine neu', 1, 0.2),
+        partial('Wichtig alt', 600, 0.9),
+        partial('Mittel', 30, 0.5),
+        partial('Wichtig neu', 5, 0.9),
+        partial('Ohne Tagger', 2),
+        partial('Uralt wichtig', 3 * 24 * 60, 0.95),
+      ]);
+      ids = Object.values(res.insertedIds);
+    });
+
+    afterAll(async () => {
+      await db.collection('news').deleteMany({ _id: { $in: ids } });
+    });
+
+    it('bietet die wichtigsten Meldungen zuerst an, bei Gleichstand die neueste', async () => {
+      const res: any = await h.client.callTool({ name: 'get_news_for_geocoding', arguments: { category: `${CAT}O` } });
+      expect(titles(res)).toEqual(['Wichtig neu', 'Wichtig alt', 'Mittel', 'Routine neu', 'Ohne Tagger']);
+    });
+
+    it('order newest sortiert nur nach Datum und kennt kein Standardfenster', async () => {
+      const res: any = await h.client.callTool({
+        name: 'get_news_for_geocoding',
+        arguments: { category: `${CAT}O`, order: 'newest' },
+      });
+      expect(titles(res)).toEqual(['Routine neu', 'Ohne Tagger', 'Wichtig neu', 'Mittel', 'Wichtig alt', 'Uralt wichtig']);
+    });
+
+    it('mit from gilt das übergebene Fenster statt der 48 Stunden', async () => {
+      const from = new Date(Date.now() - 4 * 24 * 3600_000).toISOString().slice(0, 10);
+      const res: any = await h.client.callTool({
+        name: 'get_news_for_geocoding',
+        arguments: { category: `${CAT}O`, from, limit: 2 },
+      });
+      expect(titles(res)).toEqual(['Uralt wichtig', 'Wichtig neu']);
+      expect(text(res)).toContain('more available');
+    });
+  });
 });
 
 describe('submit_news_locations', () => {

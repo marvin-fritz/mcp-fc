@@ -8,6 +8,9 @@ import { table } from '../../format/table.js';
 import type { FeatureModule } from '../types.js';
 import { buildEnrichment, enrichmentWriteFilter, mayReplaceEnrichment } from './enrichment.js';
 
+/** Fenster für die Sortierung nach Wichtigkeit, wenn from/to fehlen. */
+const DEFAULT_WINDOW_MS = 48 * 3600_000;
+
 const locationItem = z.object({
   newsId: z.string().regex(/^[a-f0-9]{24}$/i).describe('news _id (24-char hex from get_news_for_geocoding)'),
   noLocation: z.boolean().optional().describe('true = news has no meaningful location; remembered so it is not offered again'),
@@ -50,12 +53,16 @@ export const geonewsFeature: FeatureModule = {
       name: 'get_news_for_geocoding',
       title: 'News pending geolocation',
       description:
-        'Newest news that have NO enrichment block yet (or only a partial fast-lane block from the Aladin tagger) — for the geolocation agent. Returns newsId (use it in submit_news_locations), date, category, source, title, description (truncated). Example: {"limit":20}',
+        'News that have NO enrichment block yet (or only a partial fast-lane block from the Aladin tagger) — for the geolocation agent. Most important first: sorted by the tagger relevance, ties newest first (order:"newest" for pure recency). Without from/to only the last 48 h. Returns newsId (use it in submit_news_locations), date, category, source, title, description (truncated). Example: {"limit":20}',
       inputSchema: {
         limit: z.number().int().min(1).max(50).optional().describe('default 20'),
         from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         category: z.string().optional().describe('e.g. ECONOMY, POLITICS'),
+        order: z
+          .enum(['relevance', 'newest'])
+          .optional()
+          .describe('default relevance: highest tagger relevance first, then newest'),
       },
       requiredScope: 'read',
       annotations: { readOnlyHint: true },
@@ -64,17 +71,24 @@ export const geonewsFeature: FeatureModule = {
         const match: Record<string, unknown> = {
           $or: [{ enrichment: { $exists: false } }, { 'enrichment.partial': true }],
         };
+        const byRelevance = (input.order ?? 'relevance') === 'relevance';
         if (input.from || input.to) {
           match.pubDate = {
             ...(input.from ? { $gte: new Date(`${input.from}T00:00:00Z`) } : {}),
             ...(input.to ? { $lte: new Date(`${input.to}T23:59:59.999Z`) } : {}),
           };
+        } else if (byRelevance) {
+          // Ohne Fenster nicht den Altbestand nach Wichtigkeit durchkämmen
+          match.pubDate = { $gte: new Date(Date.now() - DEFAULT_WINDOW_MS) };
         }
         if (input.category) match.category = input.category.toUpperCase();
         const docs = await cols(db)
           .news.find(match, {
             projection: { title: 1, description: 1, sourceName: 1, category: 1, pubDate: 1 },
-            sort: { pubDate: -1 },
+            // Wichtiges zuerst: Der Agent schafft nicht alle Meldungen, sonst fehlen
+            // gerade bei den relevanten die deutschen Schlagzeilen (Datenlücken 2026-12, Punkt 3).
+            // Meldungen ohne Tagger-Block (keine relevance) stehen hinten.
+            sort: byRelevance ? { 'enrichment.relevance': -1, pubDate: -1 } : { pubDate: -1 },
             limit: lim + 1,
             maxTimeMS: MAX_TIME_MS,
           })
