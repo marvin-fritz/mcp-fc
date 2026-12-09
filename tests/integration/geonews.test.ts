@@ -42,9 +42,9 @@ afterAll(async () => {
 
 describe('get_news_for_geocoding', () => {
   it('lists unlocated news with newsId column and sanitized cells', async () => {
-    const res: any = await h.client.callTool({ name: 'get_news_for_geocoding', arguments: { category: CAT } });
+    const res: any = await h.client.callTool({ name: 'get_news_for_geocoding', arguments: { category: CAT, mode: 'full' } });
     const lines = text(res).split('\n').filter((l) => !l.startsWith('#'));
-    expect(lines[0]).toBe('newsId|date|category|source|title|description');
+    expect(lines[0]).toBe('newsId|date|category|source|title|description|geo');
     expect(lines.length).toBe(4);
     expect(lines[1].split('|')[0]).toMatch(/^[a-f0-9]{24}$/);
     expect(text(res)).toContain('Test News 1 ¦ mit Pipe');
@@ -62,7 +62,7 @@ describe('get_news_for_geocoding', () => {
         pubDate: now, createdAt: now,
         enrichment: { enrichedBy: 'test', enrichedAt: now, relevance: 0.4, geo: { locatable: false } } },
     ]);
-    const out: any = await h.client.callTool({ name: 'get_news_for_geocoding', arguments: { category: CAT } });
+    const out: any = await h.client.callTool({ name: 'get_news_for_geocoding', arguments: { category: CAT, mode: 'full' } });
     expect(text(out)).toContain('Partial News');
     expect(text(out)).not.toContain('Full News');
     await db.collection('news').deleteMany({ _id: { $in: Object.values(res.insertedIds) } });
@@ -105,14 +105,14 @@ describe('get_news_for_geocoding', () => {
     });
 
     it('bietet die wichtigsten Meldungen zuerst an, bei Gleichstand die neueste', async () => {
-      const res: any = await h.client.callTool({ name: 'get_news_for_geocoding', arguments: { category: `${CAT}O` } });
+      const res: any = await h.client.callTool({ name: 'get_news_for_geocoding', arguments: { category: `${CAT}O`, mode: 'full' } });
       expect(titles(res)).toEqual(['Wichtig neu', 'Wichtig alt', 'Mittel', 'Routine neu', 'Ohne Tagger']);
     });
 
     it('order newest sortiert nur nach Datum und kennt kein Standardfenster', async () => {
       const res: any = await h.client.callTool({
         name: 'get_news_for_geocoding',
-        arguments: { category: `${CAT}O`, order: 'newest' },
+        arguments: { category: `${CAT}O`, order: 'newest', mode: 'full' },
       });
       expect(titles(res)).toEqual(['Routine neu', 'Ohne Tagger', 'Wichtig neu', 'Mittel', 'Wichtig alt', 'Uralt wichtig']);
     });
@@ -121,7 +121,7 @@ describe('get_news_for_geocoding', () => {
       const from = new Date(Date.now() - 4 * 24 * 3600_000).toISOString().slice(0, 10);
       const res: any = await h.client.callTool({
         name: 'get_news_for_geocoding',
-        arguments: { category: `${CAT}O`, from, limit: 2 },
+        arguments: { category: `${CAT}O`, from, limit: 2, mode: 'full' },
       });
       expect(titles(res)).toEqual(['Uralt wichtig', 'Wichtig neu']);
       expect(text(res)).toContain('more available');
@@ -340,7 +340,7 @@ describe('submit_news_locations → enrichment-Block', () => {
   });
 });
 
-describe('submit_news_locations → Schreibschutz für fremde volle Blöcke', () => {
+describe('submit_news_locations → fremde volle Blöcke bekommen nur den Ort', () => {
   const haikuBlock = (now: Date) => ({
     enrichedBy: 'aladin-news-enricher', agentName: 'aladin-news-enricher', enrichedAt: now,
     relevance: 0.6, headline: 'Siemens hebt Prognose an', summaryPoints: ['a.', 'b.', 'c.'],
@@ -350,7 +350,7 @@ describe('submit_news_locations → Schreibschutz für fremde volle Blöcke', ()
     model: 'claude-haiku-5-5', geo: { locatable: false },
   });
 
-  it('überschreibt keinen vollen Block eines anderen Erzeugers und meldet das Item', async () => {
+  it('setzt bei einem vollen Enricher-Block nur den Ort, alles andere bleibt', async () => {
     const now = new Date();
     const res = await db.collection('news').insertMany([
       { title: 'Haiku News', description: 'x', link: 'https://test.mcp-fc.local/haiku',
@@ -366,17 +366,25 @@ describe('submit_news_locations → Schreibschutz für fremde volle Blöcke', ()
       arguments: {
         agentName: 'fcNewsAgent',
         items: [
-          { newsId: String(haikuId), lat: 48.14, lon: 11.58, country: 'DE', precision: 'city', relevance: 0.9,
-            headline: 'Überschrieben', topics: ['Siemens', 'DAX'] },
+          { newsId: String(haikuId), lat: 48.14, lon: 11.58, country: 'de', place: 'München', precision: 'city',
+            relevance: 0.9, headline: 'Überschrieben', topics: ['Siemens', 'DAX'] },
           { newsId: String(openId), noLocation: true, relevance: 0.2 },
         ],
       },
     });
-    expect(text(out)).toContain('ok: 0 located, 1 noLocation (0 updated, 1 skipped)');
-    expect(text(out)).toMatch(new RegExp(`SKIP item 0: newsId ${String(haikuId)} .*aladin-news-enricher`));
+    expect(text(out)).toContain('ok: 1 located, 1 noLocation (0 updated, 1 geo only)');
     const kept: any = await db.collection('news').findOne({ _id: haikuId });
-    expect(kept.enrichment).toEqual(haikuBlock(kept.enrichment.enrichedAt));
+    const { geo, geoBy, geoAt, geoEnricher, ...rest } = kept.enrichment;
+    expect(rest).toEqual({ ...haikuBlock(kept.enrichment.enrichedAt), geo: undefined } as any);
+    expect(geo).toEqual({
+      locatable: true, location: { type: 'Point', coordinates: [11.58, 48.14] },
+      country: 'DE', place: 'München', precision: 'city',
+    });
+    expect(geoBy).toBe('fcNewsAgent');
+    expect(geoAt).toBeInstanceOf(Date);
+    expect(geoEnricher).toEqual({ locatable: false });
     expect(kept.enrichment.headline).toBe('Siemens hebt Prognose an');
+    expect(kept.enrichment.relevance).toBe(0.6);
     const written: any = await db.collection('news').findOne({ _id: openId });
     expect(written.enrichment.enrichedBy).toBe('fcNewsAgent');
   });
@@ -396,6 +404,78 @@ describe('submit_news_locations → Schreibschutz für fremde volle Blöcke', ()
     expect(text(out)).toContain('ok: 0 located, 1 noLocation (1 updated)');
     const doc: any = await db.collection('news').findOne({ _id: insertedId });
     expect(doc.enrichment.relevance).toBe(0.5);
+  });
+
+  it('Nur-Ort: noLocation ohne relevance, zweiter Ort behält den ersten des Enrichers', async () => {
+    const now = new Date();
+    const block = { ...haikuBlock(now), geo: { locatable: true, location: { type: 'Point', coordinates: [13.4, 52.5] }, country: 'DE', precision: 'country' } };
+    const { insertedId } = await db.collection('news').insertOne({
+      title: 'Geo News', description: 'x', link: 'https://test.mcp-fc.local/geo2',
+      sourceName: 'MCP-FC-Test', source: 'https://test.mcp-fc.local/', category: CAT,
+      pubDate: now, createdAt: now, enrichment: block,
+    });
+    const first: any = await h.client.callTool({
+      name: 'submit_news_locations',
+      arguments: { agentName: 'fcNewsAgent', items: [{ newsId: String(insertedId), noLocation: true }] },
+    });
+    expect(text(first)).toContain('ok: 0 located, 1 noLocation (0 updated, 1 geo only)');
+    const second: any = await h.client.callTool({
+      name: 'submit_news_locations',
+      arguments: {
+        agentName: 'fcNewsAgent',
+        items: [{ newsId: String(insertedId), lat: 50.11, lon: 8.68, country: 'DE', precision: 'city' }],
+      },
+    });
+    expect(text(second)).toContain('ok: 1 located, 0 noLocation (0 updated, 1 geo only)');
+    const doc: any = await db.collection('news').findOne({ _id: insertedId });
+    expect(doc.enrichment.geo.location.coordinates).toEqual([8.68, 50.11]);
+    expect(doc.enrichment.geoEnricher).toEqual(block.geo);
+    expect(doc.enrichment.enrichedBy).toBe('aladin-news-enricher');
+  });
+
+  it('Nur-Ort: verorteter Eintrag braucht weiter lat, lon, country und precision', async () => {
+    const now = new Date();
+    const { insertedId } = await db.collection('news').insertOne({
+      title: 'Geo Fehler', description: 'x', link: 'https://test.mcp-fc.local/geo3',
+      sourceName: 'MCP-FC-Test', source: 'https://test.mcp-fc.local/', category: CAT,
+      pubDate: now, createdAt: now, enrichment: haikuBlock(now),
+    });
+    const out: any = await h.client.callTool({
+      name: 'submit_news_locations',
+      arguments: { agentName: 'fcNewsAgent', items: [{ newsId: String(insertedId), lat: 50.11, lon: 8.68 }] },
+    });
+    expect(text(out)).toMatch(/ERROR item 0: lat, lon, country and precision are required/);
+    const doc: any = await db.collection('news').findOne({ _id: insertedId });
+    expect(doc.enrichment.geoBy).toBeUndefined();
+  });
+
+  it('get_news_for_geocoding (geo) bietet nur ungeprüfte Enricher-Blöcke an, mit Ort des Enrichers', async () => {
+    const cat = `${CAT}G`;
+    const now = new Date();
+    const base = { description: 'x', sourceName: 'MCP-FC-Test', source: 'https://test.mcp-fc.local/', category: cat, createdAt: now };
+    const res = await db.collection('news').insertMany([
+      { ...base, title: 'Enricher wichtig', link: 'https://test.mcp-fc.local/g1', pubDate: new Date(now.getTime() - 60_000),
+        enrichment: { ...haikuBlock(now), relevance: 0.8,
+          geo: { locatable: true, location: { type: 'Point', coordinates: [8.68, 50.11] }, country: 'DE', place: 'Frankfurt', precision: 'city' } } },
+      { ...base, title: 'Enricher Routine', link: 'https://test.mcp-fc.local/g2', pubDate: now,
+        enrichment: { ...haikuBlock(now), relevance: 0.2 } },
+      { ...base, title: 'Schon geprüft', link: 'https://test.mcp-fc.local/g3', pubDate: now,
+        enrichment: { ...haikuBlock(now), relevance: 0.9, geoBy: 'fcNewsAgent' } },
+      { ...base, title: 'Nur Tagger', link: 'https://test.mcp-fc.local/g4', pubDate: now,
+        enrichment: { enrichedBy: 'aladinTagger', enrichedAt: now, relevance: 0.9, topics: ['DAX'], partial: true } },
+      { ...base, title: 'Ohne Block', link: 'https://test.mcp-fc.local/g5', pubDate: now },
+      { ...base, title: 'Alt', link: 'https://test.mcp-fc.local/g6', pubDate: new Date(now.getTime() - 3 * 24 * 3600_000),
+        enrichment: { ...haikuBlock(now), relevance: 0.95 } },
+    ]);
+    try {
+      const out: any = await h.client.callTool({ name: 'get_news_for_geocoding', arguments: { category: cat } });
+      const rows = text(out).split('\n').filter((l: string) => !l.startsWith('#')).slice(1).map((l: string) => l.split('|'));
+      expect(rows.map((r: string[]) => r[4])).toEqual(['Enricher wichtig', 'Enricher Routine']);
+      expect(rows[0][6]).toBe('DE Frankfurt (city)');
+      expect(rows[1][6]).toBe('none');
+    } finally {
+      await db.collection('news').deleteMany({ _id: { $in: Object.values(res.insertedIds) } });
+    }
   });
 
   it('schreibt nicht, wenn zwischen Lesen und Schreiben ein fremder Block entsteht', async () => {

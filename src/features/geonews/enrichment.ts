@@ -60,7 +60,21 @@ export function buildEnrichment(
   enrichedAt: Date,
   previous?: Document | null,
 ): Document {
-  const geo: Document = item.noLocation
+  return {
+    enrichedBy,
+    enrichedAt,
+    ...(item.relevance != null ? { relevance: item.relevance } : {}),
+    ...(item.headline ? { headline: item.headline } : {}),
+    ...(item.summary ? { summary: item.summary } : {}),
+    ...(item.topics && item.topics.length > 0 ? { topics: item.topics } : {}),
+    ...(previous?.isins ? { isins: previous.isins } : {}),
+    geo: buildGeo(item),
+  };
+}
+
+/** Ort eines Items in der Form des Blocks: GeoJSON-Point `[lon, lat]` oder `{ locatable: false }`. */
+export function buildGeo(item: EnrichmentInput): Document {
+  return item.noLocation
     ? { locatable: false }
     : {
         locatable: true,
@@ -70,14 +84,32 @@ export function buildEnrichment(
         precision: item.precision,
         ...(item.confidence != null ? { confidence: item.confidence } : {}),
       };
+}
+
+/** Name des Aladin-Haiku-Enrichers in `enrichedBy` (live seit 2026-12-09). */
+export const ENRICHER_NAME = 'aladin-news-enricher';
+
+/**
+ * Nur-Ort-Update für den vollen Block eines anderen Erzeugers. Seit der Aladin-Enricher
+ * live schreibt (2026-12-09), prüft der fcNewsAgent nur noch Orte: `geo` wird ersetzt,
+ * alles andere (Schlagzeile, Themen, Firmen, Relevanz) bleibt. `geoBy`/`geoAt` nennen
+ * den Prüfer; der erste Ort des Enrichers bleibt in `geoEnricher` für spätere Vergleiche.
+ */
+export function buildGeoUpdate(
+  item: EnrichmentInput,
+  geoBy: string,
+  at: Date,
+  previous: Document,
+): Document {
   return {
-    enrichedBy,
-    enrichedAt,
-    ...(item.relevance != null ? { relevance: item.relevance } : {}),
-    ...(item.headline ? { headline: item.headline } : {}),
-    ...(item.summary ? { summary: item.summary } : {}),
-    ...(item.topics && item.topics.length > 0 ? { topics: item.topics } : {}),
-    ...(previous?.isins ? { isins: previous.isins } : {}),
-    geo,
+    'enrichment.geo': buildGeo(item),
+    'enrichment.geoBy': geoBy,
+    'enrichment.geoAt': at,
+    ...(previous.geoBy == null ? { 'enrichment.geoEnricher': previous.geo ?? null } : {}),
   };
+}
+
+/** Filter für das Nur-Ort-Update: derselbe volle Block wie beim Lesen. */
+export function geoUpdateFilter(previous: Document): Document {
+  return { 'enrichment.enrichedBy': previous.enrichedBy, 'enrichment.partial': { $ne: true } };
 }
