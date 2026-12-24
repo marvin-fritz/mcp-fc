@@ -30,7 +30,8 @@ describe('get_fund_holdings', () => {
     const res: any = await h.client.callTool({ name: 'get_fund_holdings', arguments: { fund: cik, limit: 10 } });
     const out = text(res);
     expect(out.split('\n')[0]).toMatch(/^# .+ \(CIK \d+\) 13F \d{4}-\d{2}-\d{2}, total \$[\d.]+m, \d+ positions$/);
-    const lines = out.split('\n').slice(1).filter((l) => !l.startsWith('#'));
+    const [positions] = out.split('\n\n'); // options and bonds follow as a second block
+    const lines = positions.split('\n').filter((l) => !l.startsWith('#'));
     expect(lines[0]).toBe('issuer|isin|value(USDm)|shares|pct');
     expect(lines.length).toBeLessThanOrEqual(11);
   });
@@ -39,7 +40,7 @@ describe('get_fund_holdings', () => {
     const res: any = await h.client.callTool({ name: 'get_fund_holdings', arguments: { identifier: 'AAPL', limit: 5 } });
     const out = text(res);
     expect(out.split('\n')[0]).toMatch(/^# holders of US0378331005, 13F \d{4}-\d{2}-\d{2}/);
-    const lines = out.split('\n').slice(1);
+    const lines = out.split('\n').filter((l) => !l.startsWith('#'));
     expect(lines[0]).toBe('fund|cik|value(USDm)|shares');
     expect(lines.length).toBeGreaterThan(1);
   });
@@ -63,8 +64,8 @@ describe('get_fund_holdings data quality (13F)', () => {
     const res: any = await h.client.callTool({ name: 'get_fund_holdings', arguments: { identifier: 'AAPL', period, limit } });
     return text(res)
       .split('\n')
-      .slice(2)
       .filter((l) => l && !l.startsWith('#'))
+      .slice(1)
       .map((l) => {
         const parts = l.split('|');
         return { cik: Number(parts[parts.length - 3]), shares: Number(parts[parts.length - 1].replace(/[^\d]/g, '')) };
@@ -146,7 +147,10 @@ describe('get_fund_holdings data quality (13F)', () => {
       .collection('f13Filings')
       .aggregate([
         { $match: { cik: amendment.cik, reportPeriod: amendment.reportPeriod, supersededBy: null } },
-        { $group: { _id: null, n: { $sum: { $size: { $ifNull: ['$holdings', []] } } } } },
+        { $unwind: '$holdings' },
+        { $match: { 'holdings.putCall': null, 'holdings.shareType': { $ne: 'PRN' } } },
+        { $group: { _id: '$holdings.cusip' } },
+        { $count: 'n' },
       ])
       .toArray();
     const res: any = await h.client.callTool({
