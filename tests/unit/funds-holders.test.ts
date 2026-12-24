@@ -48,7 +48,7 @@ describe('get_fund_holdings time budget', () => {
     const aggregate = vi.fn(() => ({ toArray: async () => [{ cik: 1, companyName: 'Fund', valueUsd: 1e6, shares: 10 }] }));
     const collections: Record<string, unknown> = {
       stockIndex: { findOne: async () => ({ isin: 'US0378331005', ticker: 'AAPL', name: 'Apple Inc.' }) },
-      f13Filings: { aggregate },
+      f13Filings: { aggregate, distinct: async () => ['2026-03-31'], countDocuments: async () => 9000 },
     };
     const db = { collection: (name: string) => collections[name] ?? {} } as any;
     const tool = fundsFeature.tools.find((t) => t.name === 'get_fund_holdings')!;
