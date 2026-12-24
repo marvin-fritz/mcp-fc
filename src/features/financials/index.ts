@@ -4,6 +4,7 @@ import { cols } from '../../db/collections.js';
 import { resolveSecurity } from '../../db/identifiers.js';
 import { fmtMillions, fmtNum, fmtPct, toNum } from '../../format/num.js';
 import { ToolError, type FeatureModule } from '../types.js';
+import { secFilerCik } from './filer.js';
 
 const STMT_KEYS = { income: 'incomeStatement', balance: 'balanceSheet', cashflow: 'cashFlow' } as const;
 type StmtName = keyof typeof STMT_KEYS;
@@ -18,7 +19,7 @@ export const financialsFeature: FeatureModule = {
       name: 'get_financials',
       title: 'Financial statements',
       description:
-        'Income statement / balance sheet / cash flow from SEC filings as a compact matrix: rows = line items (values in currency millions, ratios like grossMargin/roe in %), columns = periods, newest first. period: annual (10-K/FY) or quarterly. Example: {"identifier":"AAPL","statements":["income"],"periods":4}',
+        'Income statement / balance sheet / cash flow from SEC filings as a compact matrix: rows = line items (values in currency millions, ratios like grossMargin/roe in %), columns = periods, newest first. period: annual (10-K/FY) or quarterly. Only companies that report to the SEC. Prefer the ISIN: a ticker can name different companies in the US and in Europe. Example: {"identifier":"AAPL","statements":["income"],"periods":4}',
       inputSchema: {
         identifier: z.string().min(1).describe('ISIN, ticker or name'),
         statements: z.array(z.enum(['income', 'balance', 'cashflow'])).optional().describe('default: all three'),
@@ -30,10 +31,13 @@ export const financialsFeature: FeatureModule = {
       handler: async (input, { db }) => {
         const ref = await resolveSecurity(db, input.identifier);
         if (!ref) throw new ToolError(`unknown identifier '${input.identifier}' — use search_securities`);
-        if (!ref.cik && !ref.ticker) throw new ToolError(`no SEC mapping for ${ref.isin}`);
+        const cik = secFilerCik(ref);
+        if (!cik) {
+          throw new ToolError(`no SEC filings for ${ref.name} (${ref.isin}) — only companies that report to the SEC are covered`);
+        }
         const period = input.period ?? 'annual';
         const n = Math.min(input.periods ?? 4, 12);
-        const match: Record<string, unknown> = ref.cik ? { cik: ref.cik } : { ticker: ref.ticker };
+        const match: Record<string, unknown> = { cik };
         match.fiscalPeriod = period === 'annual' ? 'FY' : { $in: ['Q1', 'Q2', 'Q3', 'Q4'] };
         const docs = await cols(db)
           .secFinancials.find(match, {
