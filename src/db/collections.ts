@@ -5,6 +5,9 @@ export function cols(db: Db) {
   return {
     stockIndex: db.collection('stockIndex'),
     stockPrices: db.collection('stockPrices'),
+    /** Daily prices from Yahoo (written by Kraken), for trusted callers only. */
+    priceHistory: db.collection('priceHistory'),
+    priceHistoryState: db.collection('priceHistoryState'),
     stockMetrics: db.collection('stockMetrics'),
     secFinancials: db.collection('secFinancials'),
     insiderTrades: db.collection('insiderTrades'),

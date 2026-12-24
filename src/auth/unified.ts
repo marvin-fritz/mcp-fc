@@ -8,7 +8,7 @@ export function makeUnifiedAuthMiddleware(config: Config, provider: McpOAuthProv
   const metadataUrl = `${config.publicUrl}/.well-known/oauth-protected-resource`;
   return async (req, res, next) => {
     if (config.authDisabled) {
-      res.locals.auth = { keyName: 'dev', scopes: new Set<Scope>(['read', 'write']) } satisfies AuthContext;
+      res.locals.auth = { keyName: 'dev', scopes: new Set<Scope>(['read', 'write']), trusted: true } satisfies AuthContext;
       next();
       return;
     }
@@ -22,9 +22,11 @@ export function makeUnifiedAuthMiddleware(config: Config, provider: McpOAuthProv
     if (provider && header?.startsWith('Bearer ')) {
       try {
         const info = await provider.verifyAccessToken(header.slice('Bearer '.length).trim());
+        const scopes = new Set(info.scopes as Scope[]);
         res.locals.auth = {
           keyName: String(info.extra?.email ?? info.clientId),
-          scopes: new Set(info.scopes as Scope[]),
+          scopes,
+          ...(scopes.has('write') ? { trusted: true } : {}), // only admins get write
         } satisfies AuthContext;
         next();
         return;
