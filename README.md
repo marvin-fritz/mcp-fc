@@ -24,6 +24,10 @@ Amounts are disclosed ranges, shown as bands (`$1.0M-$5.0M`, open class
 amended originals are hidden. `get_security_snapshot` adds 90-day congress
 lines (`congressTrades90d`, `congressNet90d`, `congressLastTrade`).
 
+`get_price_history` reads daily prices from Yahoo (`priceHistory`, written by
+Kraken) for our own API keys and admin accounts. Yahoo grants no right to pass
+them on, so every other account gets candles from our own trades instead.
+
 Write tools (scope `write`): submit_news_locations
 
 ## Auth
