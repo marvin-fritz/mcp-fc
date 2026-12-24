@@ -12,6 +12,7 @@ const WRONG = 'DE000A0EKK20';
 const TEVA = 'US8816242098';
 const FRAPORT = 'DE0005773303';
 const REJECTED = 'SE0007100581';
+const ENDED = 'US34385P1084';
 
 const tool = pricesFeature.tools.find((t) => t.name === 'get_price_history')!;
 const OWNER: AuthContext = { keyName: 'key', scopes: new Set(['read']), trusted: true };
@@ -58,6 +59,7 @@ beforeAll(async () => {
     { isin: TEVA, ticker: 'TEVA', name: 'TEVA' },
     { isin: FRAPORT, ticker: 'FRA', name: 'FRAPORT AG' },
     { isin: REJECTED, ticker: 'REJ', name: 'REJECTED AB' },
+    { isin: ENDED, ticker: 'LAB', name: 'RENAMED INC' },
   ]);
   await db.collection('priceHistory').insertMany([
     year(APPLE, 1999, { 19990104: 125, 19990201: 250 }),
@@ -65,12 +67,14 @@ beforeAll(async () => {
     year(AIRBNB, 2020, { 20201210: 125 }),
     year(WRONG, 2026, { 20261221: 999 }),
     year(TEVA, 2026, { 20261221: 50 }),
+    year(ENDED, 2026, { 20261118: 125 }),
   ]);
   await db.collection('priceHistoryState').insertMany([
     state(APPLE, 'AAPL', 'USD', 19990104),
     state(AIRBNB, 'ABNB', 'USD', 20201210, { status: 'not_found' }),
     state(WRONG, 'WRG.HM', 'EUR', 20260102, { status: 'mismatch', usable: false }),
     state(TEVA, 'TEVA.TA', 'ILS', 20260102, { status: 'unchecked', check: { days: 0, ratio: null, status: 'unchecked' } }),
+    state(ENDED, 'LAB', 'USD', 20260102, { status: 'not_found', lastDay: 20261118 }),
     // First load failed: only these three fields exist
     { _id: REJECTED as any, triedSymbol: 'REJ.ST', error: 'http_400' },
   ]);
@@ -88,6 +92,7 @@ beforeAll(async () => {
     trade(APPLE, at('2026-12-21'), 77, 'lsx'),
     trade(WRONG, at('2026-12-21'), 33),
     trade(REJECTED, at('2026-12-21'), 44),
+    trade(ENDED, at('2026-12-21'), 7),
     // Friday, Sunday, Monday
     trade(FRAPORT, at('2026-12-18'), 60),
     trade(FRAPORT, at('2026-12-20'), 61),
@@ -133,6 +138,18 @@ describe('get_price_history from the Yahoo history', () => {
     expect(out).toContain('2020-12-10 to 2026-12-23');
     expect(rows(out)).toHaveLength(1);
     expect(rows(out)[0]).toMatch(/^2020-12-01\|100\|/);
+  });
+
+  it('says when the history ends long before the requested range, and how to go on', async () => {
+    const out = await run({ identifier: ENDED, from: '2026-10-01', to: '2026-12-24' });
+    expect(out.split('\n')[0]).toContain('to 2026-11-18, ENDS EARLY — for our own trades since then use from=2026-11-19');
+    expect(rows(await run({ identifier: ENDED, from: '2026-11-19', to: '2026-12-24' }))).toEqual(['2026-12-21|7|7|7|7|10']);
+  });
+
+  it('does not call a history short for a few days without trading or a range in the past', async () => {
+    for (const to of ['2026-11-10', '2026-11-25']) {
+      expect(await run({ identifier: ENDED, from: '2026-10-01', to })).not.toContain('ENDS EARLY');
+    }
   });
 
   it('keeps calling a delisted stock cross-checked when it was', async () => {
