@@ -94,6 +94,12 @@ describe('loadConfig public URL aliases', () => {
     expect(() => aliases('https://mcp.old.test,http://mcp.old.test')).toThrow(/MCP_PUBLIC_URL_ALIASES.*same host name/);
   });
 
+  it('names MCP_PUBLIC_URL when that one is invalid', () => {
+    expect(() => loadConfig({ MCP_AUTH_DISABLED: 'true', MCP_PUBLIC_URL: 'mcp.new.test', MCP_PUBLIC_URL_ALIASES: 'https://mcp.old.test' })).toThrow(
+      /invalid MCP_PUBLIC_URL \(expected https:\/\/host\): mcp\.new\.test/,
+    );
+  });
+
   it('leaves MCP_PUBLIC_URL unchecked without aliases, as before', () => {
     expect(loadConfig({ MCP_AUTH_DISABLED: 'true', MCP_PUBLIC_URL: 'not a url' }).publicUrl).toBe('not a url');
   });

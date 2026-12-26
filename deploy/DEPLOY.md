@@ -74,6 +74,10 @@ instances behind the proxy for scale-out.
     sudo nginx -t && sudo systemctl reload nginx
     sudo certbot --nginx -d mcp.odango.eu   # needs the DNS A record first
 
+The file is for the first setup only: copying it again removes the TLS block, so run
+certbot afterwards. On the shared server the page comes from the workspace repo
+(`ops/nginx/mcp.odango.eu`, installed by `ops/odango-umzug`).
+
 ### Second address (mcp.finanz-copilot.de)
 
 The server also answers at its previous address, so existing connections keep
@@ -92,6 +96,9 @@ stays enabled with its own certificate, and the address is listed in `.env`
 - Do not redirect the old address to the new one: MCP clients require the
   metadata to name the address they connect to.
 - The OAuth rate limits count per IP and address, failed logins across all addresses.
+- Switching the main address on a running server: deploy this version first with
+  `.env` unchanged, then set both values together, restart, and check
+  `/.well-known/oauth-protected-resource` at both addresses.
 - Removing an address from the list invalidates its access tokens at once.
 - Versions without `MCP_PUBLIC_URL_ALIASES` know only `MCP_PUBLIC_URL`. Before a
   rollback to one of them, set it back to `https://mcp.finanz-copilot.de`.

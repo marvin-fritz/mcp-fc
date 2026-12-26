@@ -49,6 +49,7 @@ export function parseApiKeys(raw: string): ApiKeyDef[] {
 export function parsePublicUrlAliases(raw: string, publicUrl: string): string[] {
   const entries = raw.split(',').map((s) => s.trim()).filter(Boolean);
   if (entries.length === 0) return [];
+  if (!URL.canParse(publicUrl)) throw new Error(`invalid MCP_PUBLIC_URL (expected https://host): ${publicUrl}`);
   const main = new URL(publicUrl);
   const byHostname = new Map([[main.hostname, main.origin]]);
   for (const entry of entries) {
