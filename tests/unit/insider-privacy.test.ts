@@ -108,6 +108,12 @@ describe('isCompany', () => {
     ['Petra Aps', 'oam_ee'],
     ['Petra Selts', 'oam_ee'],
     ['PETRA SOCIEDADES', 'cnmv_es'],
+    // a person with a company in the note, and partnerships that consist of personal names
+    ['Petra Muster c/o Beispiel Aktiengesellschaft', 'bafin'],
+    ['Petra Muster (Ehefrau, Beispiel GmbH)', 'bafin'],
+    ['Petra Muster, vertreten durch Beispiel Gesellschaft mbH', 'bafin'],
+    ['Eheleute Muster Grundstücksgesellschaft', 'bafin'],
+    ['Gesellschaft bürgerlichen Rechts Petra und Paul Muster', 'bafin'],
     // JavaScript's own \b sees a boundary after an umlaut: "JÜKG" is no KG, "BÄUG" no UG
     ['PETRA JÜKG', 'bafin'],
     ['PETRA BÄUG', 'bafin'],
