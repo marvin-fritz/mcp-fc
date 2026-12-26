@@ -67,6 +67,25 @@ describe('isCompany', () => {
     ['Stichting Voorbeeld', 'afm_nl'],
     ['Näide Invest OÜ', 'oam_ee'],
     ['NÄIDE AS', 'oam_ee'],
+    // legal forms written out, also in front and as part of a compound
+    ['Beispiel Aktiengesellschaft', 'bafin'],
+    ['Beispielmann Kapitalanlageaktiengesellschaft - Fonds Muster 106', 'bafin'],
+    ['Beispiel Kommanditgesellschaft', 'bafin'],
+    ['Beispiel Baugenossenschaft', 'bafin'],
+    ['Aktieselskabet af 1.1.2001', 'bafin'],
+    ['EKSEMPEL ANPARTSSELSKAB', 'bafin'],
+    ['Eksempel A/S', 'bafin'],
+    ['Eksempel ApS', 'bafin'],
+    ['Eksempel Aksjeselskap', 'bafin'],
+    ['Exempel Aktiebolag', 'bafin'],
+    ['Esimerkki Osakeyhtiö', 'bafin'],
+    ['Exemple Société Anonyme', 'bafin'],
+    ['EJEMPLO SOCIEDAD LIMITADA', 'cnmv_es'],
+    ['Voorbeeld Naamloze Vennootschap', 'afm_nl'],
+    ['AKTSIASELTS NÄIDE', 'oam_ee'],
+    ['osaühing Näide', 'oam_ee'],
+    ['Osaühing NÄIDE JA POEG', 'oam_ee'],
+    ['Näide Sihtasutus', 'oam_ee'],
   ])('company: %s (%s)', (name, source) => expect(isCompany(name, source)).toBe(true));
 
   it.each([
@@ -82,6 +101,19 @@ describe('isCompany', () => {
     ['Voorbeeld P.', 'afm_nl'],
     ['Voorbeeld S.A.', 'afm_nl'],
     ['EJEMPLO GARCIA LUCIA', 'cnmv_es'],
+    // close to a written-out legal form, but none
+    ['Muster, Petra (Gesellschafterin)', 'bafin'],
+    ['Kühing, Petra', 'bafin'],
+    ['PETRA APS', 'bafin'],
+    ['Petra Aps', 'oam_ee'],
+    ['Petra Selts', 'oam_ee'],
+    ['PETRA SOCIEDADES', 'cnmv_es'],
+    // a person with a company in the note, and partnerships that consist of personal names
+    ['Petra Muster c/o Beispiel Aktiengesellschaft', 'bafin'],
+    ['Petra Muster (Ehefrau, Beispiel GmbH)', 'bafin'],
+    ['Petra Muster, vertreten durch Beispiel Gesellschaft mbH', 'bafin'],
+    ['Eheleute Muster Grundstücksgesellschaft', 'bafin'],
+    ['Gesellschaft bürgerlichen Rechts Petra und Paul Muster', 'bafin'],
     // JavaScript's own \b sees a boundary after an umlaut: "JÜKG" is no KG, "BÄUG" no UG
     ['PETRA JÜKG', 'bafin'],
     ['PETRA BÄUG', 'bafin'],
