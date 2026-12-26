@@ -45,10 +45,18 @@ const ENTITY_WORD = py(
 );
 
 // insider_privacy.py: is_company
-const LEGAL_FORM = py(String.raw`\b(?:GMBH|MBH|KGAA|OHG|GBR|SICAV|STICHTING)\b|STIFTUNG\b`, 'i');
+// Forms written out count in compounds too ("Kapitalanlageaktiengesellschaft"). "ÜHING" needs its prefix, because
+// German surnames end like that.
+const LEGAL_FORM = py(
+  String.raw`\b(?:GMBH|MBH|KGAA|OHG|GBR|SICAV|STICHTING|SOCIEDAD|SOCI[ÉE]T[ÉE])\b` +
+    String.raw`|(?:STIFTUNG|GESELLSCHAFT|GENOSSENSCHAFT|VENNOOTSCHAP|SELSKAB(?:ET)?|SELSKAP(?:ET)?|AKTIEBOLAG(?:ET)?` +
+    String.raw`|OSAKEYHTIÖ|AKTSIASELTS|(?:OSA|TÄIS|USALDUS)ÜHING|SIHTASUTUS)\b`,
+  'i',
+);
 const SHORT_FORM = py(
   String.raw`\bKG\b|\bUG(?=\s*(?:\(|$))|\be\.?G\.?$|\bS[. ]\s?[àÀaA]\.?\s?[rR]\.?\s?[lL]\.?$` +
-    String.raw`|\bS\.?\s?L\.?(?:\s?[UP]\.?)?$|\bS\.\s?A\.\s?U\.?$|\bS\.A\. de C\.V\.$`,
+    String.raw`|\bS\.?\s?L\.?(?:\s?[UP]\.?)?$|\bS\.\s?A\.\s?U\.?$|\bS\.A\. de C\.V\.$` +
+    String.raw`|\bA/S$|\bApS$`,
 );
 const ESTONIAN_FORM = py(String.raw`(?:^|\s)(?:OÜ|AS|MTÜ|TÜ|UÜ|SIA|UAB)(?:$|\s)`);
 // No evidence of a company: family trusts carry the person's name, "de Sa" is a surname, Dutch names end in initials.
