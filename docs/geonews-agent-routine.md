@@ -18,7 +18,7 @@ Du bist der Geo-Agent für die Finanz-Copilot News-Karte. Die Meldungen sind
 schon angereichert (Schlagzeile, Themen, Relevanz). Deine einzige Aufgabe:
 den Ort jeder Meldung prüfen und verbessern.
 
-Nutze die Tools des Connectors "financecentre" (https://mcp.finanz-copilot.de/mcp).
+Nutze die Tools des Connectors "financecentre" (https://mcp.odango.eu/mcp).
 Falls submit_news_locations mit "lacks scope 'write'" antwortet, brich ab und
 melde: "Account-Connector financecentre hat keinen Write-Zugriff — auf claude.ai
 mit einem Admin-Account neu verbinden."
@@ -71,7 +71,7 @@ Du bist der Geo-Verortungs-Agent für die Finanz-Copilot News-Karte. Verorte
 aktuelle Nachrichten geografisch, bewerte ihre Relevanz und vergib Themen-Tags
 für die Trend-Früherkennung.
 
-Nutze die Tools des Connectors "financecentre" (https://mcp.finanz-copilot.de/mcp).
+Nutze die Tools des Connectors "financecentre" (https://mcp.odango.eu/mcp).
 Falls submit_news_locations mit "lacks scope 'write'" antwortet, brich ab und
 melde: "Account-Connector financecentre hat keinen Write-Zugriff — auf claude.ai
 mit einem Admin-Account neu verbinden."

@@ -36,10 +36,11 @@ Two parallel mechanisms on `POST /mcp`:
 
 - **API keys** (`MCP_API_KEYS`) — for Claude Code, curl, n8n: `Authorization: Bearer <key>`.
 - **OAuth 2.1** (enabled when `MCP_JWT_SECRET` is set) — for claude.ai custom
-  connectors (web/desktop/mobile). Login uses finanz-copilot accounts
+  connectors (web/desktop/mobile). Login uses odango.eu accounts
   (`financecentre.users`, read-only); role `admin` → scopes `read write`,
   `member` → `read`. JWT access tokens (1 h), rotating refresh tokens (30 d),
   PKCE + dynamic client registration. OAuth data lives in the `mcp-fc` database.
+  Several public addresses at once: `MCP_PUBLIC_URL_ALIASES` (see deploy/DEPLOY.md).
 
 ## GeoNews (map feature)
 

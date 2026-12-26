@@ -7,6 +7,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { mcpAuthRouter } from '@modelcontextprotocol/sdk/server/auth/router.js';
 import { loadConfig, type Config } from './config.js';
 import type { AuthContext } from './auth/apiKey.js';
+import { publicUrlFor } from './auth/publicUrl.js';
 import { makeUnifiedAuthMiddleware } from './auth/unified.js';
 import { McpOAuthProvider } from './auth/oauth/provider.js';
 import { AuthStore } from './auth/oauth/store.js';
@@ -23,17 +24,26 @@ export function buildApp(config: Config, deps: Deps, authDb?: Db, http?: HttpSta
   app.use(express.json({ limit: '1mb' }));
 
   let provider: McpOAuthProvider | null = null;
-  if (config.jwtSecret && authDb) {
+  const { jwtSecret } = config;
+  if (jwtSecret && authDb) {
     const store = new AuthStore(authDb);
-    provider = new McpOAuthProvider({ store, jwtSecret: config.jwtSecret, issuer: config.publicUrl });
-    app.use(
-      mcpAuthRouter({
-        provider,
-        issuerUrl: new URL(config.publicUrl),
-        scopesSupported: ['read', 'write'],
-        resourceName: 'financecentre MCP',
-      }),
+    const acceptedIssuers = [config.publicUrl, ...config.publicUrlAliases];
+    const providerFor = (issuer: string) => new McpOAuthProvider({ store, jwtSecret, issuer, acceptedIssuers });
+    provider = providerFor(config.publicUrl); // verifies the tokens of all addresses
+    // One router per address: clients demand metadata of the address they connect to. The SDK's rate
+    // limits therefore count per IP and address; the login limiter below counts across all of them.
+    const routers = new Map(
+      acceptedIssuers.map((url) => [
+        url,
+        mcpAuthRouter({
+          provider: providerFor(url),
+          issuerUrl: new URL(url),
+          scopesSupported: ['read', 'write'],
+          resourceName: 'financecentre MCP',
+        }),
+      ]),
     );
+    app.use((req, res, next) => routers.get(publicUrlFor(config, req))!(req, res, next));
     app.use(makeLoginRouter({ store, usersDb: deps.db, log: deps.log }));
   }
 
@@ -83,7 +93,7 @@ async function main(): Promise<void> {
   if (config.jwtSecret) {
     authDb = client.db(config.mongoAuthDb);
     await new AuthStore(authDb).ensureIndexes();
-    log.info({ issuer: config.publicUrl }, 'oauth enabled');
+    log.info({ issuer: config.publicUrl, aliases: config.publicUrlAliases }, 'oauth enabled');
   }
   const app = buildApp(config, { db, log, jobs: telemetry?.jobs }, authDb, telemetry?.http);
   app.listen(config.port, config.host, () => log.info(`mcp-fc listening on ${config.host}:${config.port}`));
