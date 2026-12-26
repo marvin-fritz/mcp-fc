@@ -22,6 +22,14 @@ describe('access tokens', () => {
     expect(await verifyAccessToken(SECRET, 'http://evil.local', token)).toBeNull();
     expect(await verifyAccessToken(SECRET, ISSUER, 'garbage')).toBeNull();
   });
+
+  it('accepts any of several issuers, no others', async () => {
+    const claims = { userId: 'u1', email: 'a@b.de', scopes: ['read' as const], clientId: 'c1' };
+    const issuers = [ISSUER, 'http://old.local'];
+    expect(await verifyAccessToken(SECRET, issuers, await signAccessToken(SECRET, ISSUER, claims))).toMatchObject(claims);
+    expect(await verifyAccessToken(SECRET, issuers, await signAccessToken(SECRET, 'http://old.local', claims))).toMatchObject(claims);
+    expect(await verifyAccessToken(SECRET, issuers, await signAccessToken(SECRET, 'http://evil.local', claims))).toBeNull();
+  });
 });
 
 describe('scopesForRole', () => {
@@ -71,5 +79,11 @@ describe('renderLoginPage', () => {
     expect(html).not.toContain('<script>x</script>');
     expect(html).toContain('Fehler &amp; mehr');
     expect(html).toContain('value="a@b.de"');
+  });
+
+  it('asks for the odango.eu account', () => {
+    const html = renderLoginPage({ clientName: 'Claude', clientId: 'c1', redirectUri: 'https://claude.ai/cb', codeChallenge: 'ch', scopes: [] });
+    expect(html).toContain('odango.eu-Konto');
+    expect(html).not.toMatch(/finanz-copilot/i);
   });
 });

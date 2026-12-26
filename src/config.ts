@@ -8,15 +8,17 @@ export interface ApiKeyDef {
 
 export interface Config {
   port: number;
-  /** Bind address. Default 127.0.0.1: nginx proxies mcp.finanz-copilot.de to 127.0.0.1:8814. */
+  /** Bind address. Default 127.0.0.1: nginx proxies mcp.odango.eu to 127.0.0.1:8814. */
   host: string;
   mongoUri: string;
   mongoDb: string;
   authDisabled: boolean;
   logLevel: string;
   apiKeys: ApiKeyDef[];
-  /** Public issuer URL (OAuth), e.g. https://mcp.finanz-copilot.de */
+  /** Main public address and OAuth issuer, e.g. https://mcp.odango.eu */
   publicUrl: string;
+  /** Further public addresses with an issuer of their own, e.g. https://mcp.finanz-copilot.de. Tokens hold at all of them. */
+  publicUrlAliases: string[];
   /** Enables OAuth endpoints when set. */
   jwtSecret: string | null;
   /** MongoDB database for OAuth artifacts (clients/codes/refresh tokens). */
@@ -43,6 +45,26 @@ export function parseApiKeys(raw: string): ApiKeyDef[] {
     });
 }
 
+/** Comma-separated origins. Requests are matched by host name, so each host name may appear only once. */
+export function parsePublicUrlAliases(raw: string, publicUrl: string): string[] {
+  const entries = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  if (entries.length === 0) return [];
+  const main = new URL(publicUrl);
+  const byHostname = new Map([[main.hostname, main.origin]]);
+  for (const entry of entries) {
+    const url = URL.canParse(entry) ? new URL(entry) : null;
+    if (!url || !['http:', 'https:'].includes(url.protocol) || url.href !== `${url.origin}/`) {
+      throw new Error(`invalid MCP_PUBLIC_URL_ALIASES entry (expected https://host): ${entry}`);
+    }
+    const known = byHostname.get(url.hostname);
+    if (known && known !== url.origin) {
+      throw new Error(`invalid MCP_PUBLIC_URL_ALIASES entry (same host name as ${known}): ${entry}`);
+    }
+    byHostname.set(url.hostname, url.origin);
+  }
+  return [...byHostname.values()].slice(1);
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const authDisabled = env.MCP_AUTH_DISABLED === 'true';
   const apiKeys = parseApiKeys(env.MCP_API_KEYS ?? '');
@@ -50,6 +72,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error('MCP_API_KEYS is required unless MCP_AUTH_DISABLED=true');
   }
   const port = Number(env.MCP_PORT ?? 8814);
+  const publicUrl = (env.MCP_PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/$/, '');
   return {
     port,
     host: env.MCP_HOST ?? '127.0.0.1',
@@ -58,7 +81,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     authDisabled,
     logLevel: env.LOG_LEVEL ?? 'info',
     apiKeys,
-    publicUrl: (env.MCP_PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/$/, ''),
+    publicUrl,
+    publicUrlAliases: parsePublicUrlAliases(env.MCP_PUBLIC_URL_ALIASES ?? '', publicUrl),
     jwtSecret: env.MCP_JWT_SECRET || null,
     mongoAuthDb: env.MONGODB_AUTH_DB ?? 'mcp-fc',
     telemetry: env.FC_TELEMETRY !== 'off',

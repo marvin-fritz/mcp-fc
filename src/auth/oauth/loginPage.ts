@@ -20,7 +20,7 @@ const hidden = (name: string, value: string | undefined): string =>
 export function renderLoginPage(p: LoginPageParams): string {
   return `<!doctype html>
 <html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Finanz-Copilot MCP — Anmelden</title>
+<title>odango.eu MCP — Anmelden</title>
 <style>
 body{margin:0;font-family:-apple-system,system-ui,sans-serif;background:#0d1117;color:#e6edf3;display:flex;min-height:100vh;align-items:center;justify-content:center}
 .card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:32px;width:340px}
@@ -32,8 +32,8 @@ button{width:100%;margin-top:20px;padding:10px;border:0;border-radius:8px;backgr
 .scopes{color:#8b949e;font-size:12px;margin-top:16px}
 </style></head><body>
 <div class="card">
-<h1>Finanz-Copilot MCP</h1>
-<p><strong>${esc(p.clientName)}</strong> möchte auf deine Finanzdaten zugreifen. Melde dich mit deinem Finanz-Copilot-Konto an.</p>
+<h1>odango.eu MCP</h1>
+<p><strong>${esc(p.clientName)}</strong> möchte auf deine Finanzdaten zugreifen. Melde dich mit deinem odango.eu-Konto an.</p>
 ${p.error ? `<div class="err">${esc(p.error)}</div>` : ''}
 <form method="post" action="/oauth/login">
 ${hidden('client_id', p.clientId)}

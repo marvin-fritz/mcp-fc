@@ -29,18 +29,22 @@ scopes: `read`, later `write`).
 
 For claude.ai connector support additionally set in `.env`:
 
-    MCP_PUBLIC_URL=https://mcp.finanz-copilot.de
+    MCP_PUBLIC_URL=https://mcp.odango.eu
+    MCP_PUBLIC_URL_ALIASES=https://mcp.finanz-copilot.de
     MCP_JWT_SECRET=$(openssl rand -hex 32)
+
+`MCP_PUBLIC_URL_ALIASES` is optional, see "Second address" below. No comments behind
+values in `.env`: systemd takes them as part of the value.
 
 Then update the nginx vhost (adds /.well-known, /authorize, /oauth/login,
 /token, /register, /revoke) and restart:
 
-    sudo cp deploy/nginx-mcp.finanz-copilot.de.conf /etc/nginx/sites-available/mcp.finanz-copilot.de
+    sudo cp deploy/nginx-mcp.odango.eu.conf /etc/nginx/sites-available/mcp.odango.eu
     sudo nginx -t && sudo systemctl reload nginx
     sudo systemctl restart mcp-fc
 
 claude.ai → Settings → Connectors → Add custom connector →
-`https://mcp.finanz-copilot.de/mcp` → sign in with a finanz-copilot account.
+`https://mcp.odango.eu/mcp` → sign in with an odango.eu account.
 
 ## One-time DB preparation
 
@@ -61,14 +65,36 @@ The geolocation agent needs a write key:
 
 ## Reverse proxy (nginx)
 
-Ready-made vhost: `deploy/nginx-mcp.finanz-copilot.de.conf` — exposes only
+Ready-made vhost: `deploy/nginx-mcp.odango.eu.conf` — exposes only
 `POST /mcp` and `GET /healthz`. The server is stateless — you can run several
 instances behind the proxy for scale-out.
 
-    sudo cp deploy/nginx-mcp.finanz-copilot.de.conf /etc/nginx/sites-available/mcp.finanz-copilot.de
-    sudo ln -s /etc/nginx/sites-available/mcp.finanz-copilot.de /etc/nginx/sites-enabled/
+    sudo cp deploy/nginx-mcp.odango.eu.conf /etc/nginx/sites-available/mcp.odango.eu
+    sudo ln -s /etc/nginx/sites-available/mcp.odango.eu /etc/nginx/sites-enabled/
     sudo nginx -t && sudo systemctl reload nginx
-    sudo certbot --nginx -d mcp.finanz-copilot.de   # needs the DNS A record first
+    sudo certbot --nginx -d mcp.odango.eu   # needs the DNS A record first
+
+### Second address (mcp.finanz-copilot.de)
+
+The server also answers at its previous address, so existing connections keep
+working without a new sign-in. The vhost (`deploy/nginx-mcp.finanz-copilot.de.conf`)
+stays enabled with its own certificate, and the address is listed in `.env`
+(comma-separated for more than one):
+
+    MCP_PUBLIC_URL=https://mcp.odango.eu
+    MCP_PUBLIC_URL_ALIASES=https://mcp.finanz-copilot.de
+
+- OAuth metadata, the issuer of new tokens and the `WWW-Authenticate` header
+  follow the `Host` of the request, so nginx must pass `Host $host`. A host that
+  is not configured gets the main address (`MCP_PUBLIC_URL`).
+- Access tokens of all configured addresses are accepted at every address, and a
+  refresh token works at each of them. Clients, codes and refresh tokens are shared.
+- Do not redirect the old address to the new one: MCP clients require the
+  metadata to name the address they connect to.
+- The OAuth rate limits count per IP and address, failed logins across all addresses.
+- Removing an address from the list invalidates its access tokens at once.
+- Versions without `MCP_PUBLIC_URL_ALIASES` know only `MCP_PUBLIC_URL`. Before a
+  rollback to one of them, set it back to `https://mcp.finanz-copilot.de`.
 
 ## Agent configuration
 

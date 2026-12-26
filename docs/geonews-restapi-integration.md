@@ -1,7 +1,7 @@
 # GeoNews → REST-API-Integration (webapi)
 
 Anleitung, um die vom MCP/Geo-Agenten befüllten `enrichment`-Daten der
-`news`-Collection in der FastAPI-webapi (`api.finanz-copilot.de`)
+`news`-Collection in der FastAPI-webapi (`api.odango.eu`)
 bereitzustellen — als Datenquelle für die MapKit-Karte in der App.
 Zugeschnitten auf die bestehende Struktur (Beanie-Models, Service-Layer,
 `app/api/v1/endpoints/`).
@@ -488,11 +488,11 @@ marker.glyphImage = item.relevance >= 0.9 ? UIImage(systemName: "exclamationmark
 
 ```bash
 # Deutschland-Viewport, wichtigste zuerst
-curl -s "https://api.finanz-copilot.de/api/v1/news-geo?minLat=47&minLon=5&maxLat=55&maxLon=16&limit=5" | python3 -m json.tool | head -40
+curl -s "https://api.odango.eu/api/v1/news-geo?minLat=47&minLon=5&maxLat=55&maxLon=16&limit=5" | python3 -m json.tool | head -40
 # Weltansicht: nur Top-Stories
-curl -s "https://api.finanz-copilot.de/api/v1/news-geo/top?limit=10" | python3 -m json.tool | head -30
+curl -s "https://api.odango.eu/api/v1/news-geo/top?limit=10" | python3 -m json.tool | head -30
 # Länder-Badges
-curl -s "https://api.finanz-copilot.de/api/v1/news-geo/countries" | python3 -m json.tool | head -20
+curl -s "https://api.odango.eu/api/v1/news-geo/countries" | python3 -m json.tool | head -20
 ```
 
 Erwartung: Pins innerhalb Deutschlands (Box 47–55°N, 5–16°E) mit `lat`/`lon`,

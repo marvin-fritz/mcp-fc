@@ -2,10 +2,10 @@ import type { RequestHandler } from 'express';
 import type { Config, Scope } from '../config.js';
 import { authenticate, type AuthContext } from './apiKey.js';
 import type { McpOAuthProvider } from './oauth/provider.js';
+import { publicUrlFor } from './publicUrl.js';
 
 /** Bearer auth for /mcp: API key first, then OAuth JWT. 401s advertise the OAuth resource metadata. */
 export function makeUnifiedAuthMiddleware(config: Config, provider: McpOAuthProvider | null): RequestHandler {
-  const metadataUrl = `${config.publicUrl}/.well-known/oauth-protected-resource`;
   return async (req, res, next) => {
     if (config.authDisabled) {
       res.locals.auth = { keyName: 'dev', scopes: new Set<Scope>(['read', 'write']), trusted: true } satisfies AuthContext;
@@ -34,7 +34,7 @@ export function makeUnifiedAuthMiddleware(config: Config, provider: McpOAuthProv
         // invalid JWT — fall through to 401
       }
     }
-    res.set('WWW-Authenticate', `Bearer resource_metadata="${metadataUrl}"`);
+    res.set('WWW-Authenticate', `Bearer resource_metadata="${publicUrlFor(config, req)}/.well-known/oauth-protected-resource"`);
     res.status(401).json({ error: 'unauthorized' });
   };
 }

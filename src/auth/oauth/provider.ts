@@ -12,10 +12,13 @@ import { renderLoginPage } from './loginPage.js';
 export interface OAuthProviderDeps {
   store: AuthStore;
   jwtSecret: string;
+  /** Issuer of new tokens: the public address this instance serves. */
   issuer: string;
+  /** Issuers whose tokens are accepted: all public addresses. */
+  acceptedIssuers: string[];
 }
 
-/** OAuth 2.1 provider: login against finanz-copilot users, JWT access tokens, rotating refresh tokens. */
+/** OAuth 2.1 provider: login against odango.eu users, JWT access tokens, rotating refresh tokens. */
 export class McpOAuthProvider implements OAuthServerProvider {
   constructor(private deps: OAuthProviderDeps) {}
 
@@ -68,7 +71,7 @@ export class McpOAuthProvider implements OAuthServerProvider {
   }
 
   async verifyAccessToken(token: string): Promise<AuthInfo> {
-    const v = await verifyAccessToken(this.deps.jwtSecret, this.deps.issuer, token);
+    const v = await verifyAccessToken(this.deps.jwtSecret, this.deps.acceptedIssuers, token);
     if (!v) throw new InvalidTokenError('invalid or expired token');
     return { token, clientId: v.clientId, scopes: v.scopes, expiresAt: v.expiresAt, extra: { email: v.email, userId: v.userId } };
   }

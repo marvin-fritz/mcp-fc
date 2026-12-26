@@ -64,3 +64,37 @@ describe('loadConfig oauth fields', () => {
     expect(c.mongoAuthDb).toBe('authdb');
   });
 });
+
+describe('loadConfig public URL aliases', () => {
+  const aliases = (raw: string | undefined, publicUrl = 'https://mcp.new.test') =>
+    loadConfig({ MCP_AUTH_DISABLED: 'true', MCP_PUBLIC_URL: publicUrl, MCP_PUBLIC_URL_ALIASES: raw }).publicUrlAliases;
+
+  it('defaults to none', () => {
+    expect(aliases(undefined)).toEqual([]);
+    expect(aliases('')).toEqual([]);
+    expect(aliases(' , ')).toEqual([]);
+  });
+
+  it('strips trailing slashes, ignores empty entries, duplicates and the main address', () => {
+    expect(aliases('https://mcp.old.test/, ,https://mcp.old.test,https://MCP.new.test/,https://mcp.third.test')).toEqual([
+      'https://mcp.old.test',
+      'https://mcp.third.test',
+    ]);
+  });
+
+  it.each(['mcp.old.test', 'localhost:8814', 'ftp://mcp.old.test', 'https://', 'https://mcp.old.test/mcp', 'https://mcp.old.test?a=1', 'https://mcp.old.test#x'])(
+    'refuses to start with %s',
+    (entry) => {
+      expect(() => aliases(`https://ok.test,${entry}`)).toThrow(/MCP_PUBLIC_URL_ALIASES.*expected https:\/\/host/);
+    },
+  );
+
+  it('refuses two addresses on one host name: requests are told apart by host name', () => {
+    expect(() => aliases('https://mcp.new.test:8443')).toThrow(/MCP_PUBLIC_URL_ALIASES.*same host name/);
+    expect(() => aliases('https://mcp.old.test,http://mcp.old.test')).toThrow(/MCP_PUBLIC_URL_ALIASES.*same host name/);
+  });
+
+  it('leaves MCP_PUBLIC_URL unchecked without aliases, as before', () => {
+    expect(loadConfig({ MCP_AUTH_DISABLED: 'true', MCP_PUBLIC_URL: 'not a url' }).publicUrl).toBe('not a url');
+  });
+});

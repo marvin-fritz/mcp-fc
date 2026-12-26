@@ -29,7 +29,7 @@ export async function signAccessToken(secret: string, issuer: string, claims: Ac
     .sign(key(secret));
 }
 
-export async function verifyAccessToken(secret: string, issuer: string, token: string): Promise<VerifiedAccessToken | null> {
+export async function verifyAccessToken(secret: string, issuer: string | string[], token: string): Promise<VerifiedAccessToken | null> {
   try {
     const { payload } = await jwtVerify(token, key(secret), { issuer, audience: AUDIENCE });
     if (!payload.sub || typeof payload.email !== 'string') return null;
