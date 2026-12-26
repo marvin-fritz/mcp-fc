@@ -28,6 +28,10 @@ lines (`congressTrades90d`, `congressNet90d`, `congressLastTrade`).
 Kraken) for our own API keys and admin accounts. Yahoo grants no right to pass
 them on, so every other account gets candles from our own trades instead.
 
+`get_insider_trades` prints "Nahestehende Person" instead of the name when a
+relative of a manager filed. The rule (`src/features/insider/privacy.ts`) is a
+port of webapi `app/services/insider_privacy.py`; change both together.
+
 Write tools (scope `write`): submit_news_locations
 
 ## Auth

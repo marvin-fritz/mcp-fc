@@ -5,6 +5,7 @@ import { resolveSecurity } from '../../db/identifiers.js';
 import { fmtDate, fmtNum } from '../../format/num.js';
 import { table } from '../../format/table.js';
 import { ToolError, type FeatureModule } from '../types.js';
+import { LABEL, publicInsider } from './privacy.js';
 
 export interface InsiderFilterInput {
   from?: string;
@@ -39,7 +40,9 @@ export const insiderFeature: FeatureModule = {
       name: 'get_insider_trades',
       title: 'Insider trades',
       description:
-        'Insider transactions, newest first. Without identifier: market-wide. transactionType: BUY|SELL|AWARD|OPTION_EXERCISE|TRANSFER|OTHER. minAmount filters |total| in instrument currency. total is signed (negative = disposal). Example: {"identifier":"AAPL","transactionType":"BUY","from":"2026-01-01"}',
+        'Insider transactions, newest first. Without identifier: market-wide. transactionType: BUY|SELL|AWARD|OPTION_EXERCISE|TRANSFER|OTHER. minAmount filters |total| in instrument currency. total is signed (negative = disposal). ' +
+        `Relatives of managers appear as "${LABEL}" (related person), their names are withheld; rows with this label may be different people. ` +
+        'Example: {"identifier":"AAPL","transactionType":"BUY","from":"2026-01-01"}',
       inputSchema: {
         identifier: z.string().optional().describe('ISIN, ticker or name; omit for market-wide'),
         from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
@@ -68,6 +71,11 @@ export const insiderFeature: FeatureModule = {
               companyName: 1,
               insiderName: 1,
               insiderRole: 1,
+              // needed to recognise related persons (privacy.ts)
+              source: 1,
+              ownershipType: 1,
+              isOfficer: 1,
+              isDirector: 1,
               transactionType: 1,
               shares: 1,
               pricePerShare: 1,
@@ -88,10 +96,11 @@ export const insiderFeature: FeatureModule = {
         return table(
           headers,
           docs.slice(0, lim).map((d) => {
+            const insider = publicInsider(d);
             const base = [
               fmtDate(d.transactionDate),
-              d.insiderName,
-              d.insiderRole,
+              insider.name,
+              insider.role,
               d.transactionType,
               fmtNum(d.shares, 0),
               fmtNum(d.pricePerShare),
