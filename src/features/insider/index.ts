@@ -41,7 +41,7 @@ export const insiderFeature: FeatureModule = {
       title: 'Insider trades',
       description:
         'Insider transactions, newest first. Without identifier: market-wide. transactionType: BUY|SELL|AWARD|OPTION_EXERCISE|TRANSFER|OTHER. minAmount filters |total| in instrument currency. total is signed (negative = disposal). ' +
-        `Relatives of managers appear as "${LABEL}" (related person), their names are withheld. ` +
+        `Relatives of managers appear as "${LABEL}" (related person), their names are withheld; rows with this label may be different people. ` +
         'Example: {"identifier":"AAPL","transactionType":"BUY","from":"2026-01-01"}',
       inputSchema: {
         identifier: z.string().optional().describe('ISIN, ticker or name; omit for market-wide'),
