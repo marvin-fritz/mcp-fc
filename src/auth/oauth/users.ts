@@ -6,10 +6,12 @@ import { escapeRegex } from '../../db/identifiers.js';
 
 export type LoginResult =
   | { ok: true; userId: string; email: string; scopes: Scope[] }
-  | { ok: false; reason: 'invalid' | 'locked' };
+  | { ok: false; reason: 'invalid' | 'locked' | 'pending' };
 
+/** Same rule as the webapi: only member and admin are approved; guest, missing or unknown roles get nothing. */
 export function scopesForRole(role: unknown): Scope[] {
-  return role === 'admin' ? ['read', 'write'] : ['read'];
+  if (role === 'admin') return ['read', 'write'];
+  return role === 'member' ? ['read'] : [];
 }
 
 /** Read-only login check against financecentre.users (bcrypt $2b$ hashes). */
@@ -22,5 +24,7 @@ export async function verifyUserLogin(db: Db, email: string, password: string): 
   const match = await bcrypt.compare(password, user.password);
   if (!match) return { ok: false, reason: 'invalid' };
   if (user.isActive === false || user.isLocked === true) return { ok: false, reason: 'locked' };
-  return { ok: true, userId: String(user._id), email: String(user.email), scopes: scopesForRole(user.role) };
+  const scopes = scopesForRole(user.role);
+  if (scopes.length === 0) return { ok: false, reason: 'pending' };
+  return { ok: true, userId: String(user._id), email: String(user.email), scopes };
 }

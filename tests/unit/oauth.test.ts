@@ -1,6 +1,8 @@
+import bcrypt from 'bcryptjs';
+import type { Db } from 'mongodb';
 import { describe, expect, it } from 'vitest';
 import { ACCESS_TOKEN_TTL_SECONDS, signAccessToken, verifyAccessToken } from '../../src/auth/oauth/tokens.js';
-import { scopesForRole } from '../../src/auth/oauth/users.js';
+import { scopesForRole, verifyUserLogin } from '../../src/auth/oauth/users.js';
 import { LoginRateLimiter } from '../../src/auth/oauth/rateLimit.js';
 import { renderLoginPage } from '../../src/auth/oauth/loginPage.js';
 
@@ -33,10 +35,32 @@ describe('access tokens', () => {
 });
 
 describe('scopesForRole', () => {
-  it('maps admin to read+write, everyone else to read', () => {
+  it('maps admin to read+write, member to read, everyone else to nothing', () => {
     expect(scopesForRole('admin')).toEqual(['read', 'write']);
     expect(scopesForRole('member')).toEqual(['read']);
-    expect(scopesForRole(undefined)).toEqual(['read']);
+    expect(scopesForRole('guest')).toEqual([]);
+    expect(scopesForRole(undefined)).toEqual([]);
+  });
+});
+
+describe('verifyUserLogin', () => {
+  const password = 'test-value-1';
+  const dbWith = (user: Record<string, unknown>): Db =>
+    ({
+      collection: () => ({
+        findOne: async () => ({ _id: 'u1', email: 'a@b.de', password: bcrypt.hashSync(password, 4), ...user }),
+      }),
+    }) as unknown as Db;
+
+  it('lets members in and rejects accounts that are not approved', async () => {
+    expect(await verifyUserLogin(dbWith({ role: 'member' }), 'a@b.de', password)).toMatchObject({ ok: true, scopes: ['read'] });
+    for (const role of ['guest', undefined]) {
+      expect(await verifyUserLogin(dbWith({ role }), 'a@b.de', password)).toEqual({ ok: false, reason: 'pending' });
+    }
+  });
+
+  it('tells nobody about a pending account without the right password', async () => {
+    expect(await verifyUserLogin(dbWith({ role: 'guest' }), 'a@b.de', 'wrong')).toEqual({ ok: false, reason: 'invalid' });
   });
 });
 

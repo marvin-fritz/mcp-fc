@@ -62,7 +62,12 @@ export function makeLoginRouter(deps: LoginRouteDeps): Router {
     if (!result.ok) {
       limiter.recordFailure(rlKey);
       deps.log.warn({ email: email.trim().toLowerCase(), reason: result.reason }, 'oauth login failed');
-      page('E-Mail oder Passwort falsch bzw. Konto gesperrt.');
+      // 'pending' only follows a correct password, so the text gives nothing away.
+      page(
+        result.reason === 'pending'
+          ? 'Dieses Konto ist noch nicht freigeschaltet.'
+          : 'E-Mail oder Passwort falsch bzw. Konto gesperrt.',
+      );
       return;
     }
 
