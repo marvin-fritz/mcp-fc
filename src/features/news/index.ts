@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { MAX_TIME_MS } from '../../db/client.js';
 import { cols } from '../../db/collections.js';
-import { escapeRegex } from '../../db/identifiers.js';
-import { fmtDate } from '../../format/num.js';
+import { resolveSecurity } from '../../db/identifiers.js';
 import { table } from '../../format/table.js';
-import type { FeatureModule } from '../types.js';
+import { ToolError, type FeatureModule } from '../types.js';
+import { NEWS_HEADERS, newsFilter, newsRow } from './search.js';
 
 export const newsFeature: FeatureModule = {
   name: 'news',
@@ -13,9 +13,18 @@ export const newsFeature: FeatureModule = {
       name: 'search_news',
       title: 'Search news',
       description:
-        'Financial news, newest first. query = full-text search over title+description (omit for latest). Filters: from/to (pubDate, YYYY-MM-DD), source (name substring, e.g. Handelsblatt), category (e.g. COMPANIES). Example: {"query":"inflation ECB","from":"2026-06-01"}',
+        'Financial news, newest first; date = publication time in UTC. query = full-text search over title+description (omit for latest). ' +
+        'Filters (all combine): company (ISIN, ticker or name; the matched company is named in the first line), mainOnly (company is the main subject, not just mentioned), ' +
+        'topic (English name, e.g. "Artificial Intelligence"), minRelevance (0-1; 0.4 drops roughly two thirds of all news, 0.6 leaves the important ones), ' +
+        'from/to (YYYY-MM-DD), source (name substring, e.g. Handelsblatt), category (e.g. COMPANIES). ' +
+        'Companies and topics are tagged automatically since December 2026 and only for listed companies we know: if company returns little, also try query with the name. ' +
+        'companies column: * marks the main subject. Example: {"company":"US0378331005","minRelevance":0.4,"from":"2026-12-20"}',
       inputSchema: {
         query: z.string().optional(),
+        company: z.string().optional().describe('ISIN, ticker or name'),
+        mainOnly: z.boolean().optional().describe('only news mainly about company'),
+        topic: z.string().optional().describe('English topic name'),
+        minRelevance: z.number().min(0).max(1).optional(),
         from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
         source: z.string().optional(),
@@ -29,39 +38,34 @@ export const newsFeature: FeatureModule = {
       handler: async (input, { db }) => {
         const lim = Math.min(input.limit ?? 25, 50);
         const offset = input.offset ?? 0;
-        const filter: Record<string, unknown> = {};
-        if (input.query) filter.$text = { $search: input.query };
-        if (input.from || input.to) {
-          filter.pubDate = {
-            ...(input.from ? { $gte: new Date(`${input.from}T00:00:00Z`) } : {}),
-            ...(input.to ? { $lte: new Date(`${input.to}T23:59:59.999Z`) } : {}),
-          };
+        const ref = input.company ? await resolveSecurity(db, input.company) : null;
+        if (input.company && !ref) {
+          throw new ToolError(`unknown company '${input.company}' — use search_securities, or query for a full-text search`);
         }
-        if (input.source) filter.sourceName = { $regex: escapeRegex(input.source), $options: 'i' };
-        if (input.category) filter.category = input.category.toUpperCase();
-        const projection: Record<string, unknown> = { pubDate: 1, sourceName: 1, title: 1, link: 1 };
-        if (input.includeDescription) projection.description = 1;
+        const withDescription = input.includeDescription === true;
         const docs = await cols(db)
-          .news.find(filter, {
-            projection,
+          .news.find(newsFilter(input, ref?.isin ?? null), {
+            projection: {
+              pubDate: 1,
+              sourceName: 1,
+              title: 1,
+              link: 1,
+              'enrichment.relevance': 1,
+              'enrichment.companies': 1,
+              ...(withDescription ? { description: 1 } : {}),
+            },
             sort: { pubDate: -1 },
             skip: offset,
             limit: lim + 1,
             maxTimeMS: MAX_TIME_MS,
           })
           .toArray();
-        const hasMore = docs.length > lim;
-        const headers = ['date', 'source', 'title', 'link'];
-        if (input.includeDescription) headers.push('description');
-        return table(
-          headers,
-          docs.slice(0, lim).map((d) => {
-            const row: Array<string | null | undefined> = [fmtDate(d.pubDate), d.sourceName, d.title, d.link];
-            if (input.includeDescription) row.push(d.description);
-            return row;
-          }),
-          { offset, hasMore },
+        const rows = table(
+          withDescription ? [...NEWS_HEADERS, 'description'] : NEWS_HEADERS,
+          docs.slice(0, lim).map((d) => newsRow(d, withDescription)),
+          { offset, hasMore: docs.length > lim },
         );
+        return ref ? `# company: ${ref.name} (${ref.isin})\n${rows}` : rows;
       },
     },
   ],
