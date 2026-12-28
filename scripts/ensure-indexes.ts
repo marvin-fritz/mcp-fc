@@ -40,6 +40,11 @@ await news.createIndex(
   { 'enrichment.topics': 1, pubDate: -1 },
   { name: 'enrichment_topics_pubDate' },
 );
+// Themen-Filter von search_news: Kennungen statt Namen
+await news.createIndex(
+  { 'enrichment.topicIds': 1, pubDate: -1 },
+  { name: 'enrichment_topicIds_pubDate' },
+);
 // Watchlist-Newsfeed (webapi): exakter ISIN-Match auf getaggte News
 await news.createIndex(
   { 'enrichment.isins': 1, pubDate: -1 },
