@@ -87,12 +87,18 @@ export class AuthStore {
     return token;
   }
 
-  /** Single-use rotation: deletes the presented token and issues a fresh one. */
-  async rotateRefreshToken(token: string, clientId: string): Promise<{ next: string; doc: RefreshTokenDoc } | null> {
+  async peekRefreshToken(token: string, clientId: string): Promise<RefreshTokenDoc | null> {
+    const doc = await this.refreshCol.findOne({ _id: token, clientId });
+    return doc && doc.expiresAt > new Date() ? doc : null;
+  }
+
+  /** Single-use rotation: deletes the presented token and issues a fresh one, with the given scopes if any. */
+  async rotateRefreshToken(token: string, clientId: string, scopes?: Scope[]): Promise<{ next: string; doc: RefreshTokenDoc } | null> {
     const doc = await this.refreshCol.findOneAndDelete({ _id: token, clientId });
     if (!doc || doc.expiresAt <= new Date()) return null;
-    const next = await this.createRefreshToken({ clientId: doc.clientId, userId: doc.userId, email: doc.email, scopes: doc.scopes });
-    return { next, doc };
+    const renewed = { ...doc, scopes: scopes ?? doc.scopes };
+    const next = await this.createRefreshToken({ clientId: doc.clientId, userId: doc.userId, email: doc.email, scopes: renewed.scopes });
+    return { next, doc: renewed };
   }
 
   async revokeRefreshToken(token: string): Promise<void> {
