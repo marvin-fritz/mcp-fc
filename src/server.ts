@@ -11,6 +11,7 @@ import { publicUrlFor } from './auth/publicUrl.js';
 import { makeUnifiedAuthMiddleware } from './auth/unified.js';
 import { McpOAuthProvider } from './auth/oauth/provider.js';
 import { AuthStore } from './auth/oauth/store.js';
+import { currentScopes } from './auth/oauth/users.js';
 import { makeLoginRouter } from './auth/oauth/loginRoute.js';
 import { connectMongo, getDb } from './db/client.js';
 import { createMcpServer, type Deps } from './mcp.js';
@@ -28,7 +29,11 @@ export function buildApp(config: Config, deps: Deps, authDb?: Db, http?: HttpSta
   if (jwtSecret && authDb) {
     const store = new AuthStore(authDb);
     const acceptedIssuers = [config.publicUrl, ...config.publicUrlAliases];
-    const providerFor = (issuer: string) => new McpOAuthProvider({ store, jwtSecret, issuer, acceptedIssuers });
+    const providerFor = (issuer: string) =>
+      new McpOAuthProvider({
+        store, jwtSecret, issuer, acceptedIssuers,
+        currentScopes: (userId) => currentScopes(deps.db, userId),
+      });
     provider = providerFor(config.publicUrl); // verifies the tokens of all addresses
     // One router per address: clients demand metadata of the address they connect to. The SDK's rate
     // limits therefore count per IP and address; the login limiter below counts across all of them.

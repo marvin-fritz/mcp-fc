@@ -11,6 +11,8 @@ import { renderLoginPage } from './loginPage.js';
 
 export interface OAuthProviderDeps {
   store: AuthStore;
+  /** Scopes the account has right now; empty means no access (see users.ts). */
+  currentScopes: (userId: string) => Promise<Scope[]>;
   jwtSecret: string;
   /** Issuer of new tokens: the public address this instance serves. */
   issuer: string;
@@ -53,7 +55,17 @@ export class McpOAuthProvider implements OAuthServerProvider {
   }
 
   async exchangeRefreshToken(client: OAuthClientInformationFull, refreshToken: string): Promise<OAuthTokens> {
-    const rotated = await this.deps.store.rotateRefreshToken(refreshToken, client.client_id);
+    const presented = await this.deps.store.peekRefreshToken(refreshToken, client.client_id);
+    if (!presented) throw new InvalidGrantError('invalid refresh token');
+    // Check the account before the rotation: a failing lookup must not use up the token.
+    const current = await this.deps.currentScopes(presented.userId);
+    // Never more than the login granted; a promoted account gets its new rights by logging in again.
+    const scopes = presented.scopes.filter((s) => current.includes(s));
+    if (scopes.length === 0) {
+      await this.deps.store.revokeRefreshToken(refreshToken);
+      throw new InvalidGrantError('account has no access');
+    }
+    const rotated = await this.deps.store.rotateRefreshToken(refreshToken, client.client_id, scopes);
     if (!rotated) throw new InvalidGrantError('invalid refresh token');
     const accessToken = await signAccessToken(this.deps.jwtSecret, this.deps.issuer, {
       userId: rotated.doc.userId,

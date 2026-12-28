@@ -201,6 +201,57 @@ describe('authorization code flow', () => {
     expect(reuse.status).toBeGreaterThanOrEqual(400);
   });
 
+  it('re-checks the account on every refresh', async () => {
+    const users = usersDb.collection('users');
+    const refresh = (token: string) =>
+      fetch(`${baseUrl}/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: form({ grant_type: 'refresh_token', refresh_token: token, client_id: clientId }),
+      });
+    const login = async (): Promise<string> => {
+      const res = await fetch(`${baseUrl}/oauth/login`, {
+        method: 'POST', redirect: 'manual',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: form({ client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, email: TEST_EMAIL, password: TEST_PW }),
+      });
+      const newCode = new URL(res.headers.get('location')!).searchParams.get('code')!;
+      const tokens = await fetch(`${baseUrl}/token`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: form({ grant_type: 'authorization_code', code: newCode, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT }),
+      });
+      return ((await tokens.json()) as any).refresh_token;
+    };
+    const healthy = { role: 'admin', isLocked: false, isActive: true };
+
+    // Demoted to member: write is gone, and stays gone after a new promotion until the next login.
+    let token = await login();
+    await users.updateOne({ email: TEST_EMAIL }, { $set: { role: 'member' } });
+    let body: any = await (await refresh(token)).json();
+    expect(body.scope).toBe('read');
+    await users.updateOne({ email: TEST_EMAIL }, { $set: healthy });
+    body = await (await refresh(body.refresh_token)).json();
+    expect(body.scope).toBe('read');
+
+    // Locked, deactivated or guest: refused, and the token is dead even after the account is back.
+    for (const change of [{ isLocked: true }, { isActive: false }, { role: 'guest' }]) {
+      token = await login();
+      await users.updateOne({ email: TEST_EMAIL }, { $set: change });
+      const refused = await refresh(token);
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as any).error).toBe('invalid_grant');
+      await users.updateOne({ email: TEST_EMAIL }, { $set: healthy });
+      expect((await refresh(token)).status).toBe(400);
+    }
+
+    // Deleted account.
+    token = await login();
+    const account = (await users.findOneAndDelete({ email: TEST_EMAIL }))!;
+    expect((await refresh(token)).status).toBe(400);
+    await users.insertOne(account);
+  });
+
   it('API key auth still works alongside OAuth', async () => {
     const res = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',

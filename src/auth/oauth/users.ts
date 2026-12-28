@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import type { Db } from 'mongodb';
+import { ObjectId, type Db, type Document } from 'mongodb';
 import type { Scope } from '../../config.js';
 import { MAX_TIME_MS } from '../../db/client.js';
 import { escapeRegex } from '../../db/identifiers.js';
@@ -14,6 +14,18 @@ export function scopesForRole(role: unknown): Scope[] {
   return role === 'member' ? ['read'] : [];
 }
 
+const isBlocked = (user: Document): boolean => user.isActive === false || user.isLocked === true;
+
+/** Scopes the account has right now; empty if it is deleted, locked, deactivated or not approved. */
+export async function currentScopes(db: Db, userId: string): Promise<Scope[]> {
+  if (!ObjectId.isValid(userId)) return [];
+  const user = await db.collection('users').findOne(
+    { _id: new ObjectId(userId) },
+    { projection: { role: 1, isActive: 1, isLocked: 1 }, maxTimeMS: MAX_TIME_MS },
+  );
+  return !user || isBlocked(user) ? [] : scopesForRole(user.role);
+}
+
 /** Read-only login check against financecentre.users (bcrypt $2b$ hashes). */
 export async function verifyUserLogin(db: Db, email: string, password: string): Promise<LoginResult> {
   const user = await db.collection('users').findOne(
@@ -23,7 +35,7 @@ export async function verifyUserLogin(db: Db, email: string, password: string): 
   if (!user || typeof user.password !== 'string') return { ok: false, reason: 'invalid' };
   const match = await bcrypt.compare(password, user.password);
   if (!match) return { ok: false, reason: 'invalid' };
-  if (user.isActive === false || user.isLocked === true) return { ok: false, reason: 'locked' };
+  if (isBlocked(user)) return { ok: false, reason: 'locked' };
   const scopes = scopesForRole(user.role);
   if (scopes.length === 0) return { ok: false, reason: 'pending' };
   return { ok: true, userId: String(user._id), email: String(user.email), scopes };
