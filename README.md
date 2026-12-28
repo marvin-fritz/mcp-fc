@@ -43,7 +43,7 @@ Two parallel mechanisms on `POST /mcp`:
 - **OAuth 2.1** (enabled when `MCP_JWT_SECRET` is set) — for claude.ai custom
   connectors (web/desktop/mobile). Login uses odango.eu accounts
   (`financecentre.users`, read-only); role `admin` → scopes `read write`,
-  `member` → `read`. JWT access tokens (1 h), rotating refresh tokens (30 d),
+  `member` → `read`; `guest` (not approved) cannot log in. JWT access tokens (1 h), rotating refresh tokens (30 d),
   PKCE + dynamic client registration. OAuth data lives in the `mcp-fc` database.
   Several public addresses at once: `MCP_PUBLIC_URL_ALIASES` (see deploy/DEPLOY.md).
 
