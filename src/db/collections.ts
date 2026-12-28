@@ -20,5 +20,7 @@ export function cols(db: Db) {
     fred: db.collection('fred'),
     economicIndicators: db.collection('economicIndicators'),
     news: db.collection('news'),
+    /** SEC 8-K filings (written by Kraken). */
+    companyFilings: db.collection('companyFilings'),
   };
 }
